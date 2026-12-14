@@ -10,7 +10,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#101820;font-family:-a
 .hud{position:fixed;pointer-events:none}
 
 :root{--glass:rgba(6,28,42,.91);--lime:#d5ff42}
-#top{top:max(22px,env(safe-area-inset-top));left:24px;right:24px;display:flex;justify-content:space-between;align-items:flex-start}
+#top{z-index:3;top:max(22px,env(safe-area-inset-top));left:24px;right:24px;display:flex;justify-content:space-between;align-items:flex-start}
 #board,#menu,#btns>button,#hint{background:var(--glass);box-shadow:0 3px 14px #01263533;border:1px solid #ffffff32;backdrop-filter:blur(12px)}
 #board{width:190px;border-radius:16px;overflow:hidden}
 header{display:flex;align-items:center;gap:9px;font:italic 900 15px Arial;letter-spacing:.9px;padding:11px 16px;color:var(--lime);border-bottom:1px solid #ffffff26}
@@ -115,7 +115,7 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
     <button id="btn-rules" aria-label="ルール"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>ルール</button>
     <button id="mute" data-on="1" aria-label="音をオフ"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z"/><path id="waves" d="M16 8q4 4 0 8M19 5q6 7 0 14"/><path id="silent" d="M16 9l6 6m0-6-6 6"/></svg></button>
     <button id="settings" aria-label="設定" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg></button>
-    <div id="menu" hidden><button id="btn-level">難易度</button><button id="btn-volley">ボレー</button><button id="btn-sound">音を選ぶ</button><button id="btn-restart">最初から</button></div>
+    <div id="menu" hidden><button id="btn-level">難易度</button><button id="btn-volley">ボレー</button><button id="btn-music">BGM</button><button id="btn-sound">音を選ぶ</button><button id="btn-restart">最初から</button></div>
   </div>
 </div>
 <div id="kitchen-chip" class="hud">キッチン内です：ノーバウンドで打つとフォルト（バウンド後ならOK）</div>
@@ -6363,18 +6363,160 @@ function Wu(i, t) {
     He.arc(e.x, e.y, 9, 0, 7),
     He.fill());
 }
+// Pacific Rally — eight bars of syncopated keys, bass and percussion.
+// Schedule by audio time so a slow WebGL frame doesn't stretch the beat.
+function createCourtMusic(ctx, master) {
+  const music = ctx.createGain(), duck = ctx.createGain();
+  music.connect(duck).connect(master);
+  const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i=0; i<data.length; i++) data[i] = Math.random()*2-1;
+  const eighth = 30/112;
+  const chords = [
+    [41,57,60,64,67], [43,55,59,62,69], [40,55,59,62,67], [45,57,60,64,67],
+    [41,57,60,64,67], [43,55,59,62,69], [36,55,60,64,71], [45,55,60,64,69]
+  ];
+  const melody = [
+    [0,76,79,0,81,0,79,76], [74,0,0,71,74,0,0,0],
+    [0,71,74,0,76,0,79,0], [81,0,0,79,76,0,0,0],
+    [0,76,79,0,81,0,84,0], [83,0,79,0,74,0,0,0],
+    [76,0,0,72,0,76,74,0], [72,0,0,0,0,0,67,71]
+  ];
+  const hz = note=>440*2**((note-69)/12);
+  function envelope(source,out,time,level,length,attack=.005) {
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.00001,time);
+    gain.gain.linearRampToValueAtTime(level,time+attack);
+    gain.gain.exponentialRampToValueAtTime(.00001,time+length);
+    source.connect(gain).connect(out);
+  }
+  function tone(out,time,freq,level,length,wave="sine",end=0) {
+    const osc = ctx.createOscillator();
+    osc.type=wave;
+    osc.frequency.setValueAtTime(freq,time);
+    if (end) osc.frequency.exponentialRampToValueAtTime(end,time+length*.48);
+    envelope(osc,out,time,level,length);
+    osc.start(time); osc.stop(time+length);
+  }
+  function rustle(out,time,freq,level,length,attack=.002) {
+    const src=ctx.createBufferSource(), filter=ctx.createBiquadFilter();
+    src.buffer=noise;
+    filter.type="bandpass"; filter.frequency.value=freq; filter.Q.value=.8;
+    src.connect(filter);
+    envelope(filter,out,time,level,length,attack);
+    src.start(time,Math.random()*.18); src.stop(time+length);
+  }
+  function bell(out,time,note,level) {
+    tone(out,time,hz(note),level,.67);
+    tone(out,time,hz(note)*2.01,level*.27,.18);
+    tone(out,time+eighth*1.5,hz(note),level*.16,.46);
+  }
+  let next=0, step=0, timer=null;
+  function playStep(index,time) {
+    const hits=jt.stage==="live" ? jt.rules.hits : 0;
+    const bar=Math.floor(index/8), beat=index%8;
+    const [root,...keys]=chords[bar];
+    if (beat%2===0) tone(music,time,155,.15,.26,"sine",48);
+    if (beat===2 || beat===6) rustle(music,time,1450,.09,.15);
+    if (beat%2) rustle(music,time,7800,.046,.10);
+    if ([0,3,4,6].includes(beat)) {
+      const note=root+(beat===3?7:beat===6?12:0);
+      tone(music,time,hz(note),.115,.5,"triangle");
+    }
+    if ([1,4,7].includes(beat)) {
+      keys.forEach((note,i)=>tone(music,time+i*.008,hz(note),.045,.46,"triangle"));
+    }
+    const lead=melody[bar][beat];
+    if (lead) bell(music,time,lead,.068);
+    if (hits>=4) {
+      rustle(music,time+eighth*.53,6200,.035,.085);
+      if (beat===3 || beat===7) tone(music,time,395,.078,.14,"sine",226);
+    }
+    if (hits>=8 && beat%2) tone(music,time,hz(keys[beat>>1]+12),.047,.22,"triangle");
+  }
+  function fill() {
+    if (ctx.state!=="running") return;
+    if (next<ctx.currentTime) next=ctx.currentTime+.02;
+    while(next<ctx.currentTime+.32) {
+      playStep(step,next);
+      next+=eighth; step=(step+1)%64;
+    }
+  }
+  function sync() {
+    const audible=!document.hidden && Tt("mute").dataset.on==="1";
+    const enabled=audible && bgmOn;
+    master.gain.setTargetAtTime(audible ? .88 : 0,ctx.currentTime,.01);
+    music.gain.setTargetAtTime(enabled ? .46 : 0,ctx.currentTime,.035);
+    if (enabled && timer===null) {
+      fill();
+      timer=setInterval(fill,80);
+    } else if (!enabled && timer!==null) {
+      clearInterval(timer); timer=null;
+    }
+  }
+  function cue(event) {
+    const time=ctx.currentTime+.005;
+
+    if (event.type==="hit") {
+      const hits=jt.rules.hits;
+      if (event.kind==="smash") {
+        rustle(master,time,1650,.22,.32,.033);
+        tone(master,time,170,.17,.29,"sine",52);
+      }
+      if (hits===5 || hits===10 || hits===15) {
+        const base=hits===5?72:hits===10?76:79;
+        bell(master,time+.045,base,.075);
+        bell(master,time+.13,base+7,.08);
+      }
+    }
+    if (event.type!=="point") return;
+    const win=event.winner==="P";
+    const notes=event.gameOver ? (win?[72,76,79,84,0,79,84,88]:[76,74,72,69])
+      : event.kind==="sideout" ? (win?[67,72]:[72,67]) : win?[72,76,79,84]:[76,72,69];
+    duck.gain.cancelScheduledValues(time);
+    duck.gain.setTargetAtTime(.25,time,.025);
+    duck.gain.setTargetAtTime(1,time+(event.gameOver?1.65:.72),.18);
+    notes.forEach((note,i)=>{
+      if (note) bell(master,time+.05+i*(event.gameOver ? .17 : .11),note,.11);
+    });
+    if (win && (event.gameOver || event.kind==="point")) {
+      const duration=event.gameOver?1.9:.78;
+      for(let i=0;i<duration*47;i++) {
+        rustle(master,time+.08+Math.random()*duration,900+Math.random()*1700,.035+Math.random()*.046,.115);
+      }
+    }
+  }
+  return {sync,cue};
+}
+let courtMusic=null, bgmOn=true;
+try { bgmOn=localStorage.getItem("pb_music")!=="off"; } catch {}
+function musicLabel() {
+  Tt("btn-music").textContent=bgmOn?"BGM：ON":"BGM：OFF";
+  Tt("btn-music").setAttribute("aria-pressed",String(bgmOn));
+}
+musicLabel();
+Tt("btn-music").onclick=()=>{
+  bgmOn=!bgmOn;
+  try { localStorage.setItem("pb_music",bgmOn?"on":"off"); } catch {}
+  musicLabel();
+  if (Tt("mute").dataset.on==="1") or();
+  courtMusic?.sync();
+};
+document.addEventListener("visibilitychange",()=>courtMusic?.sync());
+
 var Ze = null;
 function or() {
+  if (Tt("mute").dataset.on!=="1") return;
   try {
-    (Ze ||
-      ((Ze = new (window.AudioContext || window.webkitAudioContext)()),
-      (er = Ze.createGain()),
-      (er.gain.value = 0.9),
-      er.connect(Ze.destination)),
-      Ze.state !== "running" && Ze.resume());
-    let i = Ze.createBuffer(1, 1, 22050),
-      t = Ze.createBufferSource();
-    ((t.buffer = i), t.connect(Ze.destination), t.start(0));
+    if (!Ze) {
+      Ze = new (window.AudioContext || window.webkitAudioContext)();
+      er = Ze.createGain();
+      er.gain.value = Tt("mute").dataset.on==="1" ? .88 : 0;
+      er.connect(Ze.destination);
+      courtMusic = createCourtMusic(Ze,er);
+      courtMusic.sync();
+    }
+    if (Ze.state !== "running") Ze.resume().catch(()=>{});
   } catch {}
 }
 var er = null,
@@ -6385,17 +6527,25 @@ try {
 } catch {
   Xn = "A";
 }
-window.addEventListener("pointerdown", () => or(), { capture: !0 });
-window.addEventListener("touchend", () => or(), { capture: !0 });
+window.addEventListener("pointerdown", event => {
+  if (!event.target.closest("#mute,#btn-music")) or();
+}, { capture: true });
+window.addEventListener("keydown", event => {
+  if (!event.repeat && !event.target.closest("#mute,#btn-music")) or();
+}, {capture:true});
+window.addEventListener("touchend", event => {
+  if (!event.target.closest("#mute,#btn-music")) or();
+}, {capture:true});
 function Ks(i) {
   let t = Jl(i);
   if (!(!t || !Ze || Tt("mute").dataset.on !== "1")) {
     try {
-      $l(Ze, t.id, t.power, Math.random, er, Xn);
+      courtMusic?.cue(i);
+      if (i.type!=="point") $l(Ze, t.id, t.power, Math.random, er, Xn);
     } catch {}
     window.__pb &&
       ((window.__pb.sounds = window.__pb.sounds || []),
-      window.__pb.sounds.push(t.id));
+      window.__pb.sounds.push(i.type==="point" ? (i.gameOver?"final":i.kind) : t.id));
   }
 }
 var Ai = 0,
@@ -6474,9 +6624,11 @@ Tt("mute").onclick = () => {
   let i = Tt("mute").dataset.on === "1" ? "0" : "1";
   ((Tt("mute").dataset.on = i),
     (Tt("mute").ariaLabel = i === "1" ? "音をオフ" : "音をオン"));
+  if (Tt("mute").dataset.on==="1") or();
+  courtMusic?.sync();
 };
 function Zu() {
-  ((Tt("btn-sound").textContent = "音を選ぶ：" + Xn),
+  ((Tt("btn-sound").textContent = "打球音：" + Xn),
     document
       .querySelectorAll("#cands .cand")
       .forEach((i) => i.classList.toggle("active", i.dataset.set === Xn)),
@@ -6484,7 +6636,7 @@ function Zu() {
 }
 function Ou(i, t, e) {
   if ((or(), !Ze || Tt("mute").dataset.on !== "1")) {
-    sc("音がOFFです（「音：OFF」を押してONに）");
+    sc("右上のスピーカーで音をオンにしてください");
     return;
   }
   try {
