@@ -35,7 +35,7 @@ for (const level of ["easy", "normal", "hard"]) {
   assert.equal(game.stage, "gameOver");
   assert.ok(returns > 0);
   const {P, C} = game.rules.score;
-  assert.ok(Math.max(P, C) >= 11 && Math.abs(P - C) >= 2);
+  assert.ok(Math.max(P, C) === 5 && Math.min(P, C) <= 4);
   console.log(level, {P, C, rallies, returns});
   game.next();
   assert.equal(game.stage, "serveWait");
@@ -87,3 +87,18 @@ foldable.setLevel("hard");
 assert.equal(foldable.manual,true);
 foldable.widePortrait = false;
 assert.equal(foldable.manual,false);
+
+// At 4–4, losing serve alone cannot end the match.
+for (const server of ["P","C"]) {
+  const rules = new Game({firstServer:server}).rules;
+  rules.score.P = rules.score.C = 4;
+  const receiver = server === "P" ? "C" : "P";
+  const turnover = rules.award(receiver,"out",server);
+  assert.equal(turnover.kind,"sideout");
+  assert.ok(!turnover.gameOver);
+  assert.equal(rules.score[receiver],4);
+  rules.nextPoint();
+  const final = rules.award(receiver,"out",server);
+  assert.ok(final.gameOver);
+  assert.equal(rules.score[receiver],5);
+}

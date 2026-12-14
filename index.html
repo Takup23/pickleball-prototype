@@ -2,20 +2,20 @@
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Pacific Open | ピックルボール 3D</title>
-<meta name="description" content="海辺のコートでCPUと11点勝負。スマホやPCで今すぐ遊べる3Dピックルボール。">
+<meta name="description" content="海辺のコートでCPUと5点勝負。スマホやPCで今すぐ遊べる3Dピックルボール。">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ja_JP">
 <meta property="og:title" content="Pacific Open | ピックルボール 3D">
-<meta property="og:description" content="海辺のコートでCPUと11点勝負。スワイプでスマッシュを決めよう！">
+<meta property="og:description" content="海辺のコートでCPUと5点勝負。スワイプでスマッシュを決めよう！">
 <meta property="og:url" content="https://takup23.github.io/pickleball-prototype/">
-<meta property="og:image" content="https://takup23.github.io/pickleball-prototype/pacific-open.jpg">
+<meta property="og:image" content="https://takup23.github.io/pickleball-prototype/pacific-open.jpg?v=5pt">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="海辺の青いコートで対戦するPacific Openのゲーム画面">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Pacific Open | ピックルボール 3D">
-<meta name="twitter:description" content="海辺のコートでCPUと11点勝負。スワイプでスマッシュを決めよう！">
-<meta name="twitter:image" content="https://takup23.github.io/pickleball-prototype/pacific-open.jpg">
+<meta name="twitter:description" content="海辺のコートでCPUと5点勝負。スワイプでスマッシュを決めよう！">
+<meta name="twitter:image" content="https://takup23.github.io/pickleball-prototype/pacific-open.jpg?v=5pt">
 <meta name="twitter:image:alt" content="海辺の青いコートで対戦するPacific Openのゲーム画面">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -280,7 +280,7 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
 <h3>サーブ</h3><ul><li>自分と<b>対角線（クロス）</b>のサービスコートへ入れます。</li><li>サーバーの得点が<b>偶数なら右</b>、<b>奇数なら左</b>から打ちます。</li></ul>
 <h3>2バウンドルール</h3><ul><li>サーブは相手が<b>バウンドさせてから</b>返す。リターンもサーブ側が<b>バウンドさせてから</b>打つ。そのあとはボレー（バウンドなし）もOK。</li></ul>
 <h3>キッチン（ノンボレーゾーン）</h3><ul><li>ネットから7ft（約2.13m）の帯。<b>線も含みます。</b></li><li>キッチン内に立ったまま<b>ノーバウンドで打つとフォルト</b>。バウンドしたあとなら、入って打ってOK。</li><li>サーブがキッチンに落ちたらフォルト。</li><li>選手がキッチン内にいると、その帯がオレンジに光ります。</li></ul>
-<h3>得点（シングルス）</h3><ul><li>得点できるのは<b>サーブ権のある側だけ</b>。サーブ側が負けたら「サイドアウト」でサーブ交代（点は入りません）。</li><li>コールは数字2つ：<b>サーバーの得点 → 相手の得点</b>（例「3-2」）。</li><li><b>11点先取・2点差</b>で勝ち（10-10なら12-10まで）。</li></ul>
+<h3>得点（シングルス）</h3><ul><li>得点できるのは<b>サーブ権のある側だけ</b>。サーブ側が負けたら「サイドアウト」でサーブ交代（点は入りません）。</li><li>コールは数字2つ：<b>サーバーの得点 → 相手の得点</b>（例「3-2」）。</li><li>プレリリース版は<b>5点先取</b>。4対4でも次の1点で決着します。</li></ul>
 <h3>フォルト（反則）</h3><ul><li>アウト（ラインの外。<b>線の上はイン</b>）／ネット／自分のコートに落ちる／ツーバウンド（2回バウンドしても打ち返せない）</li></ul>
 <div style="text-align:center;margin-top:12px"><button id="tut-close" class="primary">コートに戻る</button></div>
 <div class="note">利用状況の集計のため、流入元別の訪問・プレイ・完走・再プレイ・シェア画面表示の回数、難易度、プレイ秒数と回答数を加算します。初回判定はブラウザ内で行い、識別子は送りません。</div>
@@ -5100,7 +5100,7 @@ var lo = class {
       (this.rng = k0(e)),
       (this.volleyMode = s ?? (n ? 1 : 0)),
       (this.autoPlayer = r),
-      (this.rules = new oo({ firstServer: a })),
+      (this.rules = new oo({ firstServer: a, target: 5, winBy: 1 })),
       (this.events = []),
       (this.t = 0),
       (this.acc = 0),
@@ -7024,7 +7024,7 @@ function ec() {
 function i_(i) {
   Tt("shot").style.opacity = 0;
   qu=0;
-  Tt("pre").textContent=i.call+"　"+(i.side==="right"?"右":"左")+"サーブ"
+  Tt("pre").textContent=jt.rules.target+"点先取　"+i.call+"　"+(i.side==="right"?"右":"左")+"サーブ"
   Tt("pre").style.display="block"
   let r = i.box,
     a = r.xmax - r.xmin,
