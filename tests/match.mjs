@@ -77,3 +77,13 @@ for(const [kind,dy,dur,y] of [["lob",-350,.6,.9],["drop",-100,.2,.9],["smash",-4
   assert.ok(game.ball.vz<0);
   if(kind==="lob") assert.ok(game.ball.vy>7);
 }
+
+const foldable = new Game();
+foldable.widePortrait = true;
+assert.equal(foldable.manual,true);
+foldable.setLevel("easy");
+assert.equal(foldable.manual,false);
+foldable.setLevel("hard");
+assert.equal(foldable.manual,true);
+foldable.widePortrait = false;
+assert.equal(foldable.manual,false);

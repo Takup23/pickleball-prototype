@@ -175,6 +175,24 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
   #result-card{max-height:74dvh;grid-row:span 2;justify-self:center}
   #menu button{padding:7px 12px}
 }
+/* A broad portrait viewport has room for two thumbs below the baseline. */
+.wide-portrait #pads{
+  --size:clamp(118px, min(23vw,17dvh),164px);
+  --offset:max(4.5vw,env(safe-area-inset-left),env(safe-area-inset-right));
+  bottom:max(6dvh,calc(env(safe-area-inset-bottom) + 30px));
+}
+.wide-portrait.manual #hint{
+  max-width:40vw;font-size:clamp(12px,2vw,15px);
+  padding:10px 12px;gap:6px;line-height:1.5;
+  bottom:max(6dvh,calc(env(safe-area-inset-bottom) + 30px));
+}
+.wide-portrait.manual #shot{bottom:calc(max(6dvh,env(safe-area-inset-bottom)) + 85px);font-size:14px;max-width:41vw;margin:auto}
+.wide-portrait #kitchen-chip{max-width:84vw;bottom:25dvh}
+.wide-portrait #top{left:max(16px,env(safe-area-inset-left));right:max(16px,env(safe-area-inset-right));top:max(16px,env(safe-area-inset-top))}
+.wide-portrait #btns>button{height:46px;min-width:46px}
+.wide-portrait #toast{top:auto;bottom:max(6dvh,calc(env(safe-area-inset-bottom) + 16px));max-height:40dvh;width:min(90vw,460px)}
+.wide-portrait #toast.final{max-height:70dvh}
+.wide-portrait #result-actions button{min-height:50px}
 </style></head><body>
 <dialog id="rotate-guide" aria-labelledby="rotate-title" aria-describedby="rotate-tip">
   <div class="brand">PACIFIC OPEN</div>
@@ -258,7 +276,7 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
 </div></div>
 <div id="tutorial"><div id="tut-card">
 <h2>ピックルボールのルール（3分で分かる）</h2>
-<h3>操作</h3><ul><li>画面を<b>スワイプ</b>（マウスならドラッグ）して打ちます。<b>向き＝狙い</b>、<b>長さと速さ＝強さ</b>、<b>曲げながらスワイプ＝カーブ（サイドスピン）</b>。強く速いほどトップスピン、ゆっくり短いとバックスピン気味。</li><li>横画面では左のスティック（PCはWASD・矢印キー）でボールに近づき、右手で上にスワイプ。サーブ前は自分のサーブ位置の範囲で動けます。</li><li>短く払うとドロップ、長くゆっくり上に送るとロブ。高い球を速く強く打つとスマッシュ。走りながら打つと狙いがぶれます。</li><li>ふつうは黄色いリングが落下地点を示し、最後の一歩に補助が入り、むずかしいは完全手動でタイミングもシビアです。かんたんと縦画面は自動移動です。</li></ul>
+<h3>操作</h3><ul><li>画面を<b>スワイプ</b>（マウスならドラッグ）して打ちます。<b>向き＝狙い</b>、<b>長さと速さ＝強さ</b>、<b>曲げながらスワイプ＝カーブ（サイドスピン）</b>。強く速いほどトップスピン、ゆっくり短いとバックスピン気味。</li><li>横画面や幅の広い縦画面では左のスティック（PCはWASD・矢印キー）でボールに近づき、右手で上にスワイプ。サーブ前は自分のサーブ位置の範囲で動けます。</li><li>短く払うとドロップ、長くゆっくり上に送るとロブ。高い球を速く強く打つとスマッシュ。走りながら打つと狙いがぶれます。</li><li>ふつうは黄色いリングが落下地点を示し、最後の一歩に補助が入り、むずかしいは完全手動でタイミングもシビアです。かんたんと幅の狭い縦画面は自動移動です。</li></ul>
 <h3>サーブ</h3><ul><li>自分と<b>対角線（クロス）</b>のサービスコートへ入れます。</li><li>サーバーの得点が<b>偶数なら右</b>、<b>奇数なら左</b>から打ちます。</li></ul>
 <h3>2バウンドルール</h3><ul><li>サーブは相手が<b>バウンドさせてから</b>返す。リターンもサーブ側が<b>バウンドさせてから</b>打つ。そのあとはボレー（バウンドなし）もOK。</li></ul>
 <h3>キッチン（ノンボレーゾーン）</h3><ul><li>ネットから7ft（約2.13m）の帯。<b>線も含みます。</b></li><li>キッチン内に立ったまま<b>ノーバウンドで打つとフォルト</b>。バウンドしたあとなら、入って打ってOK。</li><li>サーブがキッチンに落ちたらフォルト。</li><li>選手がキッチン内にいると、その帯がオレンジに光ります。</li></ul>
@@ -5092,9 +5110,10 @@ var lo = class {
       this.setupPoint());
   }
   landscape = false;
+  widePortrait = false;
   stick = {x:0,z:0};
   get manual() {
-    return this.landscape && !this.autoPlayer && this.level !== "easy";
+    return (this.landscape || this.widePortrait) && !this.autoPlayer && this.level !== "easy";
   }
   get timingWindow() {
     return this.manual ? (this.level === "hard" ? .24 : .55) : 1.6;
@@ -6328,9 +6347,12 @@ const homePose=athlete(true),awayPose=athlete(false)
 function Hu() {
   let i = window.innerWidth,
     t = window.innerHeight;
+  jt.landscape = i >= t;
+  jt.widePortrait = !jt.landscape && i >= 540;
+  document.body.classList.toggle("wide-portrait",jt.widePortrait);
   (sr.setSize(i, t, !1),
     (ze.aspect = i / t),
-    (ze.fov = i/t<1 ? 63 : 45),
+    (ze.fov = jt.widePortrait ? 57 : i/t<1 ? 63 : 45),
     ze.updateProjectionMatrix(),
     (Ri.width = i),
     (Ri.height = t));
@@ -6361,8 +6383,7 @@ const rotateGuide = Tt("rotate-guide");
 Tt("play-portrait").onclick = () => rotateGuide.close();
 function syncControls() {
   clearControls();
-  jt.landscape = innerWidth >= innerHeight;
-  if (jt.landscape && rotateGuide.open) rotateGuide.close();
+  if ((jt.landscape || jt.widePortrait) && rotateGuide.open) rotateGuide.close();
   document.body.classList.toggle("manual",jt.manual);
   Tt("btn-level").textContent = "難易度：" + Hn[jt.level].name;
   Tt("movement").textContent = jt.manual ? (jt.level==="hard"?"手動移動":"手動移動＋補助") : "自動移動";
@@ -6447,7 +6468,9 @@ function K0(i) {
   }
   o = c / (a * a);
   let l = Math.max((n.t - e.t) / 1e3, 0.05);
-  (jt.playerSwipe({ dx: s, dy: r, dur: l, curv: o, H: window.innerHeight }) ||
+  // A thumb should not need to cross the horizontal fold to hit a drive.
+  const swipeRange = jt.widePortrait ? Math.min(innerWidth*.8,innerHeight*.60,560) : innerHeight;
+  (jt.playerSwipe({ dx: s, dy: r, dur: l, curv: o, H: swipeRange }) ||
     sc(
       r >= 0
         ? "上方向にスワイプしてください"
@@ -7216,7 +7239,7 @@ if (hi.get("ff")) {
 syncControls();
 if (!hi.has("volley") && !jt.autoPlayer) jt.volleyMode=1;
 po(hi.get("rules")==="1");
-if (!jt.landscape && !jt.autoPlayer && !mo && innerWidth <= 600 &&
+if (!jt.landscape && !jt.widePortrait && !jt.autoPlayer && !mo &&
     (navigator.maxTouchPoints > 0 || matchMedia("(pointer: coarse)").matches) &&
     typeof rotateGuide.showModal === "function") {
   rotateGuide.showModal();
@@ -7258,13 +7281,13 @@ function ju(i) {
     (Tt("kitchen-chip").style.display = c ? "block" : "none"));
   const portrait=ze.aspect<1
   const follow=1-Math.exp(-t*4)
-  const distance=portrait?Math.max(7,4.55/ze.aspect):Math.max(6.45,8.5/ze.aspect)
-  ze.position.x+=(n.x*(portrait?.04:.55)-ze.position.x)*follow
-  ze.position.y+=((portrait?4.65:3.5)-ze.position.y)*follow
+  const distance=courtDistance()
+  ze.position.x+=(n.x*(jt.widePortrait ? .32 : portrait ? .04 : .55)-ze.position.x)*follow
+  ze.position.y+=(courtHeight()-ze.position.y)*follow
   ze.position.z+=(distance+6.9+.45*(n.z-6.9)-ze.position.z)*follow
   const lift=jt.stage==="live"?Math.max(0,e.y-2.2)*.98:0
   cameraLift+=(lift-cameraLift)*Math.min(1,t*8)
-  ze.lookAt(n.x*(portrait?.04:.19),.69+cameraLift,0)
+  ze.lookAt(n.x*(jt.widePortrait ? .09 : portrait ? .04 : .19),(jt.widePortrait ? .08 : .69)+cameraLift,0)
   if (
     (
     Ai > 5e-4
@@ -7284,7 +7307,12 @@ function ju(i) {
     r_(),
     requestAnimationFrame(ju));
 }
-ze.position.set(ze.aspect<1?0:.6,ze.aspect<1?4.65:3.5,6.9+(ze.aspect<1?Math.max(7,4.55/ze.aspect):6));
+function courtDistance(){
+  if(jt.widePortrait)return Math.max(7.9,5.65/ze.aspect);
+  return ze.aspect<1 ? Math.max(7,4.55/ze.aspect) : Math.max(6.45,8.5/ze.aspect);
+}
+function courtHeight(){return jt.widePortrait ? 5.3 : ze.aspect<1 ? 4.65 : 3.5}
+ze.position.set(ze.aspect<1?0:.6,courtHeight(),6.9+courtDistance());
 Qu();
 ec();
 requestAnimationFrame(ju);
