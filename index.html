@@ -21,7 +21,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:#101820;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;color:#fff;touch-action:none;-webkit-user-select:none;user-select:none}
 html,body{overscroll-behavior:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
-#gl,#fx{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;-webkit-touch-callout:none}
+#gl,#fx{position:fixed;inset:0;width:100%;height:100%;height:100dvh;display:block;touch-action:none;-webkit-touch-callout:none}
 #tut-card,#snd-card,#result-scroll,#menu,dialog{touch-action:pan-y;overscroll-behavior:contain}
 #fx{pointer-events:none}
 .hud{position:fixed;pointer-events:none}
@@ -72,7 +72,7 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
  #btns>button,#btns>#btn-rules{min-width:38px;height:38px;padding:0 8px;font-size:11px}
  #hint{font-size:12px;padding:8px 14px;gap:7px}
 }
-@media(max-height:560px){#hint{left:12px;transform:none;max-width:38%;bottom:8px}header{display:none}}
+@media(max-height:560px){#hint{left:12px;transform:none;max-width:38%;bottom:8px}#pre{font-size:10px;letter-spacing:0}header{display:none}}
 #shot{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 60px);left:0;right:0;text-align:center;font-size:15px;font-weight:700;color:#ffd54a;text-shadow:0 1px 4px #000;opacity:0}
 #sndpanel{position:fixed;inset:0;background:rgba(5,10,18,.88);display:none;align-items:center;justify-content:center;z-index:11;padding:10px;pointer-events:auto;touch-action:pan-y}
 #snd-card{background:#14202c;border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:12px 14px;max-width:560px;width:100%;max-height:94vh;overflow:auto;font-size:12.5px;line-height:1.5}
@@ -6345,8 +6345,9 @@ function athlete(home){
 }
 const homePose=athlete(true),awayPose=athlete(false)
 function Hu() {
-  let i = window.innerWidth,
-    t = window.innerHeight;
+  // Safari's browser bars can resize the fixed canvas separately from innerHeight.
+  const {width:i,height:t}=X0.getBoundingClientRect();
+  if (!i || !t) return;
   jt.landscape = i >= t;
   jt.widePortrait = !jt.landscape && i >= 540;
   document.body.classList.toggle("wide-portrait",jt.widePortrait);
@@ -6359,7 +6360,6 @@ function Hu() {
 }
 var Ri = Tt("fx"),
   He = Ri.getContext("2d");
-window.addEventListener("resize", Hu);
 Hu();
 var Wn = null,
   tr = null,
@@ -6433,7 +6433,19 @@ window.addEventListener("keyup",event=>{
   if (keys.delete(event.code)) keyboardMove();
 });
 window.addEventListener("blur",clearControls);
-window.addEventListener("resize",syncControls);
+let resizeFrame=0;
+function resizeCourt(){
+  if(resizeFrame)return;
+  resizeFrame=requestAnimationFrame(()=>{
+    resizeFrame=0;
+    const previous=[jt.landscape,jt.widePortrait];
+    Hu();
+    if(previous[0]!==jt.landscape || previous[1]!==jt.widePortrait)syncControls();
+  });
+}
+window.addEventListener("resize",resizeCourt);
+window.visualViewport?.addEventListener("resize",resizeCourt);
+if(window.ResizeObserver)new ResizeObserver(resizeCourt).observe(X0);
 function J0(i) {
   if (Wn || !menu.hidden || !["serveWait","live"].includes(jt.stage)) return;
   mo ||
@@ -6469,7 +6481,7 @@ function K0(i) {
   o = c / (a * a);
   let l = Math.max((n.t - e.t) / 1e3, 0.05);
   // A thumb should not need to cross the horizontal fold to hit a drive.
-  const swipeRange = jt.widePortrait ? Math.min(innerWidth*.8,innerHeight*.60,560) : innerHeight;
+  const swipeRange = jt.widePortrait ? Math.min(Ri.width*.8,Ri.height*.60,560) : Ri.height;
   (jt.playerSwipe({ dx: s, dy: r, dur: l, curv: o, H: swipeRange }) ||
     sc(
       r >= 0
@@ -7287,7 +7299,7 @@ function ju(i) {
   ze.position.z+=(distance+6.9+.45*(n.z-6.9)-ze.position.z)*follow
   const lift=jt.stage==="live"?Math.max(0,e.y-2.2)*.98:0
   cameraLift+=(lift-cameraLift)*Math.min(1,t*8)
-  ze.lookAt(n.x*(jt.widePortrait ? .09 : portrait ? .04 : .19),(jt.widePortrait ? .08 : .69)+cameraLift,0)
+  ze.lookAt(n.x*(jt.widePortrait ? .09 : portrait ? .04 : .19),(jt.widePortrait ? .08 : .69-.72*wideCourt())+cameraLift,0)
   if (
     (
     Ai > 5e-4
@@ -7311,7 +7323,8 @@ function courtDistance(){
   if(jt.widePortrait)return Math.max(7.9,5.65/ze.aspect);
   return ze.aspect<1 ? Math.max(7,4.55/ze.aspect) : Math.max(6.45,8.5/ze.aspect);
 }
-function courtHeight(){return jt.widePortrait ? 5.3 : ze.aspect<1 ? 4.65 : 3.5}
+function wideCourt(){return Math.min(1,Math.max(0,(ze.aspect-1.8)/.65))}
+function courtHeight(){return jt.widePortrait ? 5.3 : ze.aspect<1 ? 4.65 : 3.5+.42*wideCourt()}
 ze.position.set(ze.aspect<1?0:.6,courtHeight(),6.9+courtDistance());
 Qu();
 ec();
