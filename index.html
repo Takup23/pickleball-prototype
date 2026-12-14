@@ -102,7 +102,45 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
 .manual #hint{max-width:46vw;left:50%;transform:translateX(-50%);bottom:max(3vh,env(safe-area-inset-bottom))}
 .manual #shot{bottom:calc(3vh + 58px);font-size:clamp(11px,2vh,15px)}
 @media(max-height:500px){#menu{max-height:72vh;overflow:auto;touch-action:pan-y}#top{left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right))}#toast{top:7%;max-height:88dvh}#pads{bottom:max(8vh,22px)}}
+#rotate-guide{border:0;padding:0;background:transparent;color:white;text-align:center;width:min(96vw,420px);max-width:none;touch-action:pan-y}
+#rotate-guide::backdrop{background:linear-gradient(#051c30b8,#031c2be8);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
+#rotate-guide .brand{font:italic 900 15px Arial;letter-spacing:2px;color:var(--lime)}
+#rotate-guide svg{display:block;width:min(69vw,32vh,260px);height:auto;margin:2vh auto}
+#rotate-guide .phone{transform-origin:120px 120px;animation:turn-phone 3.3s cubic-bezier(.5,0,.18,1) infinite}
+@keyframes turn-phone{
+  0%,13%{transform:rotate(0);opacity:1}
+  53%,85%{transform:rotate(90deg);opacity:1}
+  93%{transform:rotate(90deg);opacity:0}
+  94%{transform:rotate(0);opacity:0}
+}
+@media(prefers-reduced-motion:reduce){#rotate-guide .phone{animation:none;transform:rotate(90deg)}}
+#rotate-guide h2{font-size:clamp(18px,5.7vw,24px);margin:0;font-weight:800}
+#rotate-guide p{font-size:14px;color:#d4edf4;line-height:1.8;margin:12px 0 30px}
+#rotate-guide button{border-radius:32px;padding:13px 24px;font-weight:600}
 </style></head><body>
+<dialog id="rotate-guide" aria-labelledby="rotate-title" aria-describedby="rotate-tip">
+  <div class="brand">PACIFIC OPEN</div>
+  <svg viewBox="0 0 240 240" aria-hidden="true">
+    <g fill="none" stroke="var(--lime)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M169 32Q203 47 212 78l-18-9m18 9 6-18"/>
+      <path d="M71 208Q37 193 28 162l18 9m-18-9-6 18"/>
+    </g>
+    <g class="phone"><g transform="translate(15.6 15.6) scale(.87)">
+      <rect x="70" y="26" width="100" height="188" rx="19" fill="#06192c" stroke="white" stroke-width="4"/>
+      <rect x="76" y="32" width="88" height="176" rx="13" fill="#128981"/>
+      <rect x="105" y="36" width="30" height="6" rx="3" fill="#06192c"/>
+      <rect x="88" y="52" width="64" height="136" fill="#216bc3"/>
+      <rect x="88" y="99" width="64" height="42" fill="#54b7e8"/>
+      <path d="M88 52H152V188H88ZM88 99H152M88 141H152M120 52V99M120 141V188M81 120H159" fill="none" stroke="white" stroke-width="2"/>
+      <circle cx="103" cy="74" r="9" fill="#ff7840" stroke="white" stroke-width="2"/>
+      <circle cx="136" cy="168" r="9" fill="white"/>
+      <circle cx="113" cy="109" r="6" fill="var(--lime)"/>
+    </g></g>
+  </svg>
+  <h2 id="rotate-title">スマホを横にしてください</h2>
+  <p id="rotate-tip">左手で移動、右手でスワイプ！<br>画面が回転するとゲームが始まります。</p>
+  <button id="play-portrait">縦のまま遊ぶ（自動移動）</button>
+</dialog>
 <canvas id="gl"></canvas><canvas id="fx"></canvas>
 <div id="top" class="hud">
   <div id="board">
@@ -6240,9 +6278,12 @@ function clearControls() {
   tr = Wn = null;
   He.clearRect(0,0,Ri.width,Ri.height);
 }
+const rotateGuide = Tt("rotate-guide");
+Tt("play-portrait").onclick = () => rotateGuide.close();
 function syncControls() {
   clearControls();
   jt.landscape = innerWidth >= innerHeight;
+  if (jt.landscape && rotateGuide.open) rotateGuide.close();
   document.body.classList.toggle("manual",jt.manual);
   Tt("btn-level").textContent = "難易度：" + Hn[jt.level].name;
   Tt("movement").textContent = jt.manual ? (jt.level==="hard"?"手動移動":"手動移動＋補助") : "自動移動";
@@ -6951,6 +6992,11 @@ if (hi.get("ff")) {
 syncControls();
 if (!hi.has("volley") && !jt.autoPlayer) jt.volleyMode=1;
 po(hi.get("rules")==="1");
+if (!jt.landscape && !jt.autoPlayer && !mo && innerWidth <= 600 &&
+    (navigator.maxTouchPoints > 0 || matchMedia("(pointer: coarse)").matches) &&
+    typeof rotateGuide.showModal === "function") {
+  rotateGuide.showModal();
+}
 var zu = performance.now(),
   Kl = 0;
 let cameraLift=0;
@@ -6958,7 +7004,7 @@ function ju(i) {
   let t = Math.min((i - zu) / 1e3, 0.1);
   ((zu = i),
     (Kl += t),
-    menu.hidden && !mo && !ic && performance.now() >= Xu && jt.update(t),
+    !rotateGuide.open && menu.hidden && !mo && !ic && performance.now() >= Xu && jt.update(t),
     Qu());
   updateLanding();
   let e = jt.ball,
