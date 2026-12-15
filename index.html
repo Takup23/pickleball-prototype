@@ -5119,6 +5119,9 @@ const pacificDrive = {
       speeds:[26,24,22,20,18,16,14,12,10,8]};
   }
 };
+const serveDuration = .35;
+const serveHold = {x:-.43,y:1.32,z:-.46};
+const serveContact = {x:.64,y:1.06,z:-.3};
 var lo = class {
   constructor({
     level: t = "normal",
@@ -5194,6 +5197,8 @@ var lo = class {
     (this.rules.reset(), this.setupPoint(), this.emit({ type: "newGame" }));
   }
   setupPoint() {
+    this.toss = null;
+    this.P.swing = this.C.swing = 0;
     let t = this.rules;
     (t.startPoint(),
       (this.stage = "serveWait"),
@@ -5216,16 +5221,17 @@ var lo = class {
         (this.P.x = n),
         (this.P.z = 6.2),
         (this.cpuServeAt = this.t + 1.8)),
-      this.attachBall(),
+      this.placeServeBall(0),
       this.emit({ type: "serveReady", ...t.preServe(), box: t.serviceBox() }));
   }
-  attachBall() {
+  placeServeBall(fraction) {
     let t = this.rules.server === "P" ? this.P : this.C,
       e = this.rules.server === "P" ? -1 : 1;
     Object.assign(this.ball, {
-      x: t.x - e * 0.64,
-      y: 1.06,
-      z: t.z + e * 0.3,
+      x: t.x - e * (serveHold.x + (serveContact.x-serveHold.x)*fraction),
+      y: serveHold.y + (serveContact.y-serveHold.y)*fraction
+         + .5*P0*serveDuration**2*fraction*(1-fraction),
+      z: t.z - e * (serveHold.z + (serveContact.z-serveHold.z)*fraction),
       vx: 0,
       vy: 0,
       vz: 0,
@@ -5243,10 +5249,9 @@ var lo = class {
     return -t.dy < 10
       ? !1
       : this.stage === "serveWait" && this.rules.server === "P"
-        ? (this.doServe(
+        ? (this.beginServe(
             "P",
             _u(t, { isServe: !0, from: this.P, rng: this.rng }),
-            t,
           ),
           !0)
         : this.stage === "live"
@@ -5305,7 +5310,11 @@ var lo = class {
           null)
     );
   }
-  doServe(t, e, n) {
+  beginServe(who,shot) {
+    this.stage = "toss";
+    this.toss = {who,shot,progress:0};
+  }
+  doServe(t, e) {
     if (!this.rules.serve(t)) return;
     ((this.stage = "live"), (this.lastHitTime = this.t));
     let s = this.launch(t, e);
@@ -5358,6 +5367,16 @@ var lo = class {
   }
   step() {
     this.t += pn;
+    if (this.toss) {
+      const toss = this.toss;
+      toss.progress = Math.min(1,toss.progress + pn/serveDuration);
+      this.placeServeBall(toss.progress);
+      if (toss.progress >= 1-1e-9) {
+        this.toss = null;
+        this.doServe(toss.who,toss.shot);
+      }
+      return;
+    }
     if (this.manual && this.stage === "serveWait") this.moveManual();
     let t = this.rules;
     if (
@@ -5365,9 +5384,9 @@ var lo = class {
       (this.C.swing = Math.max(0, this.C.swing - pn)),
       this.stage === "serveWait")
     ) {
-      if ((this.attachBall(), t.server === "C" && this.t >= this.cpuServeAt)) {
+      if ((this.placeServeBall(0), t.server === "C" && this.t >= this.cpuServeAt)) {
         let e = gu({ level: this.level, rng: this.rng, box: t.serviceBox() });
-        this.doServe("C", e);
+        this.beginServe("C", e);
       } else if (
         t.server === "P" &&
         this.autoPlayer &&
@@ -6341,6 +6360,9 @@ function athlete(home){
     }
     attr.computeVertexNormals()
   }
+  // Serve targets are in player space, independent of torso lean and footwork.
+  let serveWeight=0, tossProgress=0;
+  const inverseBody=body.quaternion.clone();
   const sides=[-1,1].map(d=>{
     const thigh=link(root,skin,.09,.122),shorts=link(root,navy,.126,.119),
       calf=link(root,skin,.048,.081),sock=link(root,white,.05,.062),
@@ -6368,9 +6390,22 @@ function athlete(home){
         wrist.x+=reach*.14-swing*.46
         wrist.y+=swing*.47
         wrist.z-=swing*.19+reach*.07
-        paddle.position.copy(wrist)
         paddle.rotation.set(-.32-swing*.64,.45-swing,-1.28+swing*1.89+reach*.45)
       }
+      if (serveWeight>0) {
+        const wind=Math.sin(Math.PI*tossProgress);
+        const strike=tossProgress**3;
+        const target=d<0
+          ? new V(serveHold.x-.09*wind,serveHold.y-.105-.27*tossProgress,serveHold.z+.22*tossProgress)
+          : new V(serveContact.x-.251+.1*wind,serveContact.y-.09*(1-strike)-.16*wind,
+                  serveContact.z+.086+.27*(1-strike)+.18*wind);
+        wrist.lerp(target.sub(body.position).applyQuaternion(inverseBody),serveWeight);
+        if(d===1){
+          const rotation=paddle.quaternion.clone().setFromAxisAngle(new V(0,0,1),-Math.PI/2-.58*wind);
+          paddle.quaternion.slerp(rotation.premultiply(inverseBody),serveWeight);
+        }
+      }
+      if(d===1) paddle.position.copy(wrist)
       const e=joint(shoulder,wrist,new V(d*.48,-1,.75),.306)
       elbow.position.copy(e)
       upper(shoulder,e);sleeve(shoulder,e,0,.47)
@@ -6389,6 +6424,12 @@ function athlete(home){
     const reach=Math.max(0,1-Math.abs(jt.ball.z-pz)/2)*Math.max(-1,Math.min(1,(jt.ball.x-px)*(home?1:-1)*2))
     body.position.y=.928+run*.049*Math.abs(Math.cos(phase))+.008*Math.sin(Kl*3)-.073*swing
     body.rotation.set(-.275-run*.15,.2+.65*swing-.27*reach,-Math.max(-.2,Math.min(.2,dx*2))*(home?1:-1))
+    const server=jt.rules.server===(home?"P":"C");
+    const waiting=jt.stage==="serveWait" || jt.stage==="toss";
+    serveWeight=!server ? 0 : waiting ? 1 :
+      jt.stage==="live" && jt.rules.hits===1 ? Math.max(0,(player.swing-.17)/.13) : 0;
+    tossProgress=jt.toss?.progress ?? (waiting?0:1);
+    if(serveWeight) inverseBody.copy(body.quaternion).invert();
     for(const pose of sides)pose(phase,run,swing,reach)
   }
 }
@@ -7306,6 +7347,7 @@ function r_() {
     t = "";
   (performance.now() < qu
     ? (t = Yu)
+    : jt.stage === "toss" ? (t = "サーブ")
     : jt.stage === "serveWait"
       ? (t =
           i.server === "P"
@@ -7365,7 +7407,7 @@ function ju(i) {
       (a[v * 3 + 2] = ci[f + 2] ?? e.z));
   }
   ((fo.attributes.position.needsUpdate = !0),
-    jt.stage === "serveWait" && (ci.length = 0),
+    (jt.stage === "serveWait" || jt.stage === "toss") && (ci.length = 0),
     homePose(n,t),awayPose(s,t));
   nc.rotation.x+=t*e.wx;nc.rotation.y+=t*e.wy;nc.rotation.z+=t*e.wz
   let o = (v) => Math.abs(v.z) <= xt.kitchen + 0.02,
