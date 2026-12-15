@@ -22,21 +22,26 @@ assert.equal(serve.stage, "live");
 
 for (const level of ["easy", "normal", "hard"]) {
   const game = new Game({level, autoPlayer: true, seed: 77});
-  let rallies = 0, returns = 0;
+  let rallies = 0, returns = 0, specials = 0;
   for (let i = 0; i < 30000 && game.stage !== "gameOver"; i++) {
     game.update(.05);
     for (const event of game.drain()) {
       if (event.type === "hit" && event.who === "P") returns++;
+      if (event.special) {
+        assert.equal(event.who,"P");
+        assert.equal(event.type,"hit");
+        specials++;
+      }
       if (event.type === "point") rallies++;
     }
     for (const value of Object.values(game.ball)) assert.ok(Number.isFinite(value));
     if (game.stage === "pointOver") game.next();
   }
   assert.equal(game.stage, "gameOver");
-  assert.ok(returns > 0);
+  assert.ok(returns > 0 && specials > 0);
   const {P, C} = game.rules.score;
   assert.ok(Math.max(P, C) === 5 && Math.min(P, C) <= 4);
-  console.log(level, {P, C, rallies, returns});
+  console.log(level, {P, C, rallies, returns, specials});
   game.next();
   assert.equal(game.stage, "serveWait");
   assert.equal(game.rules.score.P + game.rules.score.C, 0);
@@ -102,3 +107,84 @@ for (const server of ["P","C"]) {
   assert.ok(final.gameOver);
   assert.equal(rules.score[receiver],5);
 }
+
+// Touch input stays neutral near center and rejects small off-axis drift.
+const vector = runInNewContext(html.slice(html.indexOf("function stickVector("),
+  html.indexOf("function readStick(")) + "\nstickVector");
+for (const width of [92,109,158]) {
+  const input = (x,z) => vector(x*width,z*width,width);
+  assert.deepEqual([...input(.06,-.06)],[0,0]);
+  assert.equal(input(.35,-.05)[1],0);
+  assert.equal(input(.03,-.25)[0],0);
+  assert.ok(Math.abs(input(.23,0)[0]-.5)<1e-9);
+  const [x,z] = input(-.6,.6);
+  assert.ok(x<0 && z===-x && Math.abs(Math.hypot(x,z)-1)<1e-9);
+}
+const assisted = new Game({level:"normal"});
+assisted.stage="live";
+assisted.pending={};
+assisted.rules.lastHitter="C";
+Object.assign(assisted.P,{x:0,z:4});
+Object.assign(assisted.ball,{x:-.5,y:1,z:3});
+assisted.setStick(1,0);
+assisted.moveManual();
+assert.ok(assisted.P.x>0);
+assert.equal(assisted.P.z,4);
+assisted.setStick(0,0);
+assisted.moveManual();
+assert.ok(assisted.P.z<4);
+
+// Charge only from actual rally movement. A blocked stick and pre-serve
+// positioning must not farm charge or spend it.
+const runner = new Game({level:"normal"});
+runner.landscape=true;
+runner.setStick(-1,0);
+runner.update(.1);
+assert.equal(runner.charge,0);
+runner.stage="live";
+runner.P.x=-4.05;
+runner.movePlayers();
+assert.equal(runner.charge,0);
+runner.setStick(1,0);
+runner.movePlayers();
+assert.ok(Math.abs(runner.charge*runner.skill.distance-(runner.P.x+4.05))<1e-9);
+for(let i=0;i<900;i++){
+  if(Math.abs(runner.P.x)>3.9) runner.setStick(-Math.sign(runner.P.x),0);
+  runner.movePlayers();
+}
+assert.equal(runner.charge,1);
+runner.setupPoint();
+runner.playerSwipe({dx:-145,dy:-340,dur:.1,H:800,curv:0});
+assert.equal(runner.charge,1);
+Object.assign(runner.ball,{x:0,z:-5,y:1});
+runner.rules.bounces=1;
+runner.doHit("C",{kind:"drive",speed:15,T:0,S:0,target:{x:1,z:5}});
+assert.equal(runner.charge,1);
+runner.newGame();
+assert.equal(runner.charge,0);
+
+function returnShot(charge,options={},fault=false) {
+  const g=new Game({seed:42,...options});
+  g.landscape=true;
+  g.stage="live";
+  g.volleyMode=2;
+  g.charge=charge;
+  Object.assign(g.rules,{phase:"rally",lastHitter:"C",bounces:fault?0:1,hits:3});
+  Object.assign(g.P,{x:0,z:fault?1:6});
+  Object.assign(g.ball,{x:0,y:1,z:g.P.z-.2});
+  g.playerSwipe({dx:60,dy:-320,dur:.24,curv:0,H:800});
+  g.tryHits();
+  const hit=g.drain().find(e=>e.type==="hit");
+  return {g,hit,speed:Math.hypot(g.ball.vx,g.ball.vy,g.ball.vz)};
+}
+const normal=returnShot(.99), special=returnShot(1);
+assert.equal(normal.hit.special,null);
+assert.equal(normal.g.charge,.99);
+assert.ok(special.speed>normal.speed);
+assert.ok(special.hit.landing.x>0 && special.hit.landing.z < -4 && special.hit.landing.z > -6.7);
+assert.equal(special.hit.special.name,"パシフィックドライブ");
+assert.equal(special.g.charge,0);
+assert.equal(returnShot(1,{},true).g.charge,1);
+const custom={name:"test",distance:12,apply:shot=>({...shot,kind:"lob"})};
+assert.equal(returnShot(1,{skill:custom}).hit.kind,"lob");
+console.log("Special shot speed (m/s)",normal.speed,special.speed);

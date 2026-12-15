@@ -104,6 +104,15 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
 #tut-card ul{margin:2px 0 4px;padding-left:18px}
 #tut-card .note{font-size:11.5px;opacity:.8;margin-top:10px}
 
+#skill{padding:5px 10px 8px;background:#00131e66;color:#ffdd80}
+#skill div{display:flex;align-items:center;justify-content:space-between;font:bold italic 11px Arial;letter-spacing:.6px}
+#skill b{font-style:normal;letter-spacing:0}
+#skill i{display:block;height:6px;background:#ffffff26;border-radius:4px;margin-top:4px;overflow:hidden}
+#skill-fill{display:block;height:100%;background:linear-gradient(90deg,#ff7336,#ffe677);transform-origin:left;transform:scaleX(0)}
+#skill.ready{background:linear-gradient(105deg,#ff923c,#ffe779);color:#13283a}
+#skill.ready i{background:#13283a}
+#skill.ready #skill-fill{background:#13283a}
+#shot.special{color:#ffe895;text-shadow:0 2px 4px #401a00,0 0 8px #fa5614;font-weight:900}
 #movement{font-size:11px;color:var(--lime);padding:5px;text-align:center}
 #pads{display:none;pointer-events:none;--size:clamp(92px,min(17vw,28vh),158px);--offset:max(5vw,env(safe-area-inset-left),env(safe-area-inset-right));bottom:max(8vh,env(safe-area-inset-bottom));left:var(--offset);right:var(--offset);justify-content:space-between;align-items:center}
 .manual #pads{display:flex}
@@ -224,6 +233,10 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
     <div class="row"><span>あなた</span><span class="dot" id="srv-p">サーブ</span><span class="num" id="s-p">0</span></div>
     <div class="row"><span>CPU</span><span class="dot" id="srv-c">サーブ</span><span class="num" id="s-c">0</span></div>
     <div id="pre"></div><div id="movement"></div>
+    <div id="skill" role="meter" aria-label="スペシャルゲージ" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div><span>⚡ SPECIAL</span><b id="skill-value">0%</b></div>
+      <i><span id="skill-fill"></span></i>
+    </div>
   </div>
   <div id="btns">
     <button id="btn-rules" aria-label="ルール"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>ルール</button>
@@ -277,6 +290,7 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
 <div id="tutorial"><div id="tut-card">
 <h2>ピックルボールのルール（3分で分かる）</h2>
 <h3>操作</h3><ul><li>画面を<b>スワイプ</b>（マウスならドラッグ）して打ちます。<b>向き＝狙い</b>、<b>長さと速さ＝強さ</b>、<b>曲げながらスワイプ＝カーブ（サイドスピン）</b>。強く速いほどトップスピン、ゆっくり短いとバックスピン気味。</li><li>横画面や幅の広い縦画面では左のスティック（PCはWASD・矢印キー）でボールに近づき、右手で上にスワイプ。サーブ前は自分のサーブ位置の範囲で動けます。</li><li>短く払うとドロップ、長くゆっくり上に送るとロブ。高い球を速く強く打つとスマッシュ。走りながら打つと狙いがぶれます。</li><li>ふつうは黄色いリングが落下地点を示し、最後の一歩に補助が入り、むずかしいは完全手動でタイミングもシビアです。かんたんと幅の狭い縦画面は自動移動です。</li></ul>
+<h3>スペシャルショット</h3><p>ラリー中に移動すると左上のゲージがたまります。満タンになると、次の返球が自動で<b id="skill-name"></b>に変わります。スワイプで左右を狙って、速い球をコートの奥へ打ち込みましょう。サーブには使わず、次のポイントにも持ち越せます。</p>
 <h3>サーブ</h3><ul><li>自分と<b>対角線（クロス）</b>のサービスコートへ入れます。</li><li>サーバーの得点が<b>偶数なら右</b>、<b>奇数なら左</b>から打ちます。</li></ul>
 <h3>2バウンドルール</h3><ul><li>サーブは相手が<b>バウンドさせてから</b>返す。リターンもサーブ側が<b>バウンドさせてから</b>打つ。そのあとはボレー（バウンドなし）もOK。</li></ul>
 <h3>キッチン（ノンボレーゾーン）</h3><ul><li>ネットから7ft（約2.13m）の帯。<b>線も含みます。</b></li><li>キッチン内に立ったまま<b>ノーバウンドで打つとフォルト</b>。バウンドしたあとなら、入って打ってOK。</li><li>サーブがキッチンに落ちたらフォルト。</li><li>選手がキッチン内にいると、その帯がオレンジに光ります。</li></ul>
@@ -4667,6 +4681,7 @@ function ao({
   degOffset: r = 0,
   maxSpeed: a = 30,
   lob = false,
+  speeds,
 }) {
   let o = Math.atan2(t.x - i.x, t.z - i.z),
     c = o,
@@ -4674,10 +4689,10 @@ function ao({
     h = [1, 1.2, 1.45, 1.75, 2.1, 2.5, 0.8, 0.65, 0.5, 16/e, 20/e].map((u) => Math.min(e * u, a));
   // Sample steeper launch angles for lobs, using the same drag and spin model.
   if (lob) h = [11,12,13,14,15,16,17,18,19,20];
-  for (let u of h) {
+  for (let u of speeds ?? h) {
     for (let m = 0; m < 3; m++) {
       let g = null;
-      for (let v = lob ? 34 : -6; v <= (lob ? 72 : 42); v += 2) {
+      for (let v = lob ? 34 : -6; v <= (lob ? 72 : 42); v += speeds ? 1 : 2) {
         if (u * Math.sin(v * Math.PI / 180) > (lob ? 12 : 7.25)) break;
         let f = O0(i, u, o, (v * Math.PI) / 180, n, s);
         if (!f.landed) continue;
@@ -5087,6 +5102,17 @@ function _u(i, { isServe: t, from: e, reach: n = 0, running = 0, height = 0, rng
     }
   );
 }
+// A character supplies a skill. Charge and activation are shared by all skills.
+const pacificDrive = {
+  name: "パシフィックドライブ",
+  distance: 18,
+  color: 0xff8533,
+  apply(shot) {
+    return {...shot, kind:"drive", power:1, speed:26, T:95, S:shot.S*.4,
+      target:{x:Vn(shot.target.x,-2.55,2.55),z:-5.65},
+      speeds:[26,24,22,20,18,16,14,12,10,8]};
+  }
+};
 var lo = class {
   constructor({
     level: t = "normal",
@@ -5095,7 +5121,10 @@ var lo = class {
     volleyMode: s = null,
     autoPlayer: r = !1,
     firstServer: a = "P",
+    skill = pacificDrive,
   } = {}) {
+    this.skill = skill;
+    this.charge = 0;
     ((this.level = t),
       (this.rng = k0(e)),
       (this.volleyMode = s ?? (n ? 1 : 0)),
@@ -5138,7 +5167,8 @@ var lo = class {
     if (this.level === "normal" && this.pending && this.rules.lastHitter === "C"
         && Math.hypot(this.ball.x-p.x,this.ball.z-p.z)<1.65 && this.ball.y<2) {
       const safeZ = p.z>xt.kitchen ? xt.kitchen+.04 : .45;
-      this.approach(p,this.ball.x,Math.max(safeZ,this.ball.z+.35),2.6);
+      const assist = Math.max(0,1-Math.hypot(input.x,input.z));
+      this.approach(p,this.ball.x,Math.max(safeZ,this.ball.z+.35),2.6*assist);
     }
     p.x = Vn(p.x,-4.05,4.05);
     p.z = Vn(p.z,.45,7.5);
@@ -5154,6 +5184,7 @@ var lo = class {
     this.events.push({ t: this.t, ...t });
   }
   newGame() {
+    this.charge = 0;
     (this.rules.reset(), this.setupPoint(), this.emit({ type: "newGame" }));
   }
   setupPoint() {
@@ -5226,6 +5257,7 @@ var lo = class {
         T: e.T,
         S: e.S,
         lob: e.kind === "lob",
+        speeds: e.speeds,
         degOffset: e.forceNet ? -9 : 0,
       });
     r ||
@@ -5285,8 +5317,13 @@ var lo = class {
     let n = this.rules,
       s = t === "P" ? this.P : this.C,
       r = n.bounces === 0,
-      a = n.hit(t, { z: s.z }),
-      o = this.launch(t, e);
+      a = n.hit(t, { z: s.z });
+    const special = t==="P" && !a && this.charge>=1 ? this.skill : null;
+    if (special) {
+      e = special.apply(e);
+      this.charge = 0;
+    }
+    const o = this.launch(t, e);
     ((s.swing = 0.3),
       (this.lastHitTime = this.t),
       (this.pending = null),
@@ -5294,6 +5331,7 @@ var lo = class {
         type: "hit",
         who: t,
         volley: r,
+        special,
         power: e.power ?? Math.min(1, Math.max(0, (e.speed - 5) / 10)),
         kind: e.kind,
         T: e.T,
@@ -5425,6 +5463,7 @@ var lo = class {
     }
   }
   movePlayers() {
+    const {x:startX,z:startZ} = this.P;
     let t = this.rules,
       e = this.ball,
       n,
@@ -5447,6 +5486,10 @@ var lo = class {
         (s =
           this.stage === "live" ? (this.volleyMode > 0 ? 3.6 : 5.6) : this.P.z)),
         this.approach(this.P, n, s, 5.8));
+    }
+    if (this.stage==="live" && this.charge<1) {
+      const distance = Math.hypot(this.P.x-startX,this.P.z-startZ);
+      this.charge = Math.min(1,this.charge + distance/this.skill.distance);
     }
     let r = Hn[this.level],
       a = 0,
@@ -6368,6 +6411,7 @@ var Wn = null,
 const stick = Tt("stick"), knob = Tt("knob");
 const keys = new Set();
 let stickId = null;
+let stickBox = null;
 function moveKnob(x,z) {
   jt.setStick(x,z);
   knob.style.transform = 'translate('+jt.stick.x*85+'%,'+jt.stick.z*85+'%)';
@@ -6388,14 +6432,20 @@ function syncControls() {
   Tt("btn-level").textContent = "難易度：" + Hn[jt.level].name;
   Tt("movement").textContent = jt.manual ? (jt.level==="hard"?"手動移動":"手動移動＋補助") : "自動移動";
 }
+function stickVector(x,z,width) {
+  const r = Math.hypot(x,z);
+  if (r <= width*.09) return [0,0];
+  const strength = Math.min(1,(r/width-.09)/.28);
+  // Suppress thumb drift near each axis, blending continuously into diagonals.
+  const dx = Math.sign(x)*Math.max(0,Math.abs(x)-.16*Math.abs(z));
+  const dz = Math.sign(z)*Math.max(0,Math.abs(z)-.16*Math.abs(x));
+  const scale = strength/Math.hypot(dx,dz);
+  return [dx*scale || 0,dz*scale || 0];
+}
 function readStick(event) {
   if (event.pointerId !== stickId) return;
-  const box = stick.getBoundingClientRect();
-  const x = event.clientX - box.left - box.width/2;
-  const z = event.clientY - box.top - box.height/2;
-  const r = Math.hypot(x,z);
-  const scale = Math.max(0,Math.min(1,(r/box.width-.04)/.28));
-  moveKnob(x*scale/(r||1),z*scale/(r||1));
+  const {left,top,width,height} = stickBox;
+  moveKnob(...stickVector(event.clientX-left-width/2,event.clientY-top-height/2,width));
 }
 function activeControls() {
   return jt.manual && !mo && !ic && menu.hidden && (jt.stage==="serveWait"||jt.stage==="live");
@@ -6404,6 +6454,8 @@ stick.onpointerdown = event=>{
   if (!activeControls() || stickId!==null) return;
   event.preventDefault();
   stickId = event.pointerId;
+  // Keep the same origin throughout a drag if browser chrome resizes the court.
+  stickBox = stick.getBoundingClientRect();
   stick.setPointerCapture(stickId);
   readStick(event);
 };
@@ -7151,6 +7203,7 @@ Tt("share-file").onclick=async()=>{
   }
 };
 function Bu(i) {
+  if (i.special) return "⚡ "+i.special.name;
   let t = [];
   const label = {drop:"ドロップ",lob:"ロブ",drive:"ドライブ",smash:"スマッシュ"}[i.kind];
   if (label) t.push(label);
@@ -7185,8 +7238,32 @@ function updateLanding() {
   landingRing.visible=landingRing.position.z>0;
   landingRing.scale.setScalar(1+.09*Math.sin(10*Kl));
 }
+Tt("skill-name").textContent=jt.skill.name;
+let lastPercent=-1;
+function updateSkill() {
+  const percent=Math.floor(jt.charge*100);
+  if (percent===lastPercent) return;
+  lastPercent=percent;
+  Tt("skill").classList.toggle("ready",percent===100);
+  Tt("skill").setAttribute("aria-valuenow",String(percent));
+  Tt("skill-value").textContent=percent===100?"次の返球":percent+"%";
+  Tt("skill-fill").style.transform="scaleX("+percent/100+")";
+}
 function Qu() {
+  updateSkill();
   for (let i of jt.drain()) {
+    if (["serveReady","serve","hit","point"].includes(i.type)) {
+      const color=i.special?.color;
+      ku.material.color.setHex(color ?? 0xf3ff96);
+      ku.material.opacity=i.special ? 1 : .42;
+      nc.material.emissive.setHex(color ?? 3355392);
+      nc.scale.setScalar(i.special ? 1.45 : 1);
+      if (i.special) {
+        ci.length=0;
+        Y0(jt.ball.x,jt.ball.z,color);
+      }
+      if (i.who==="P" || i.type==="serveReady") Tt("shot").classList.toggle("special",!!i.special);
+    }
     if(i.type==="serve" && i.who==="P")metrics.serve();
     if(i.type==="newGame")metrics.finish(false);
     if(i.type==="point" && i.gameOver)metrics.finish(true);
