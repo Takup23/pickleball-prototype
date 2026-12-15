@@ -42,7 +42,7 @@ Node.js で `node tests/match.mjs` を実行すると、サーブの弾道、各
 - 回答、任意のコメント、打球音の選択、サーバー時刻、ゲームの版を保存します。個人情報をコメントに書かないでください。
 
 ## X公開と計測
-Xに載せるURLは https://takup23.github.io/pickleball-prototype/?src=x です。投稿ではなく試合結果のシェアから来た場合は `?src=share` が優先されます。X用のURLをほかの場所で開いた場合もXに含まれます。
+Xに載せるURLは https://pickleball.solovate.co/?src=x です。投稿ではなく試合結果のシェアから来た場合は `?src=share` が優先されます。X用のURLをほかの場所で開いた場合もXに含まれます。
 
 Firebaseコンソールの [Firestore データ](https://console.firebase.google.com/project/pickleball-prototype/firestore/databases/-default-/data) で `playStats` コレクションの `x`、`share`、`other` の各ドキュメントを確認できます。最初のアクセスで作成され、加算されていない項目は0です。Xの判定には `src=x` のほか `utm_source=x`、t.co、x.com、twitter.com からの参照も使います。旧 `stats/visits` は引き続き全体のページ表示回数です。
 
@@ -61,3 +61,7 @@ Firebaseコンソールの [Firestore データ](https://console.firebase.google
 各項目は流入別の累計で、分母が0のときは未集計です。識別子や参照URLは送らず、初回フラグをブラウザ内だけに保存します。ブラウザや流入経路が違う場合や保存データを消した場合は重複することがあります。ストレージが使えない場合は初回判定を除外します。通信失敗、短時間の集中、ブラウザ強制終了時には集計が漏れることがあります。クライアントからの匿名加算なので厳密な人数や不正防止を保証しません。一般ユーザーの読み取りと削除は禁止です。
 
 ローカルファイル、`?auto=1`、`?ff=...`、`?qa=1` はアクセス集計の対象外です。テスト時は本物のアンケートを送信しないでください。`node tests/metrics.mjs` で通信なしで集計をテストできます。
+
+## 公開の更新
+公開先は https://pickleball.solovate.co/ です。Cloudflare Workers の静的アセット配信を使用しています。GitHub Pages の旧ページはクエリとハッシュを維持して新URLに転送します。
+GitHub への push だけでは Cloudflare 側は更新されません。テスト後、対象アカウントにログインした Wrangler で `sh deploy.sh` を実行します。公開用の一時ディレクトリに HTML と画像のみをコピーします。
