@@ -213,3 +213,34 @@ assert.equal(returnShot(1,{},true).g.charge,1);
 const custom={name:"test",distance:12,apply:shot=>({...shot,kind:"lob"})};
 assert.equal(returnShot(1,{skill:custom}).hit.kind,"lob");
 console.log("Special shot speed (m/s)",normal.speed,special.speed);
+
+// While waiting for a bounce, assist must never pin the player at the net.
+for(const [x,z] of [[0,.25],[.2,0],[-.2,0],[0,1]]) {
+  const g=new Game({level:"normal",volleyMode:1});
+  g.landscape=true;
+  g.stage="live";
+  Object.assign(g.rules,{phase:"rally",lastHitter:"C",hits:2,bounces:0});
+  Object.assign(g.P,{x:0,z:.45});
+  Object.assign(g.ball,{x:0,z:.05,y:1.1,vz:1});
+  g.playerSwipe({dx:0,dy:-75,dur:.2,H:800,curv:0});
+  g.setStick(x,z);
+  for(let i=0;i<24;i++)g.step();
+  assert.ok(Math.abs(g.P.z-(.45+z*.58))<1e-8);
+  assert.ok(Math.abs(g.P.x-x*.58)<1e-8);
+}
+for(const side of [-1,1]){
+  const g=new Game({seed:40});
+  g.landscape=true;
+  g.stage="live";
+  Object.assign(g.rules,{phase:"rally",lastHitter:"C",hits:4,bounces:1});
+  Object.assign(g.P,{x:0,z:2.4});
+  Object.assign(g.ball,{x:side*.38,z:1.88,y:.58});
+  g.playerSwipe({dx:0,dy:-80,dur:.2,H:800,curv:0});
+  g.tryHits();
+  const hit=g.drain().find(e=>e.type==="hit");
+  assert.equal(hit.kind,"dink");
+  assert.equal(g.P.stroke.side,side*.38);
+  assert.ok(hit.landing.z<0 && hit.landing.z>-2.134);
+  g.newGame();
+  assert.equal(g.P.stroke,null);
+}

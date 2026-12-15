@@ -295,7 +295,7 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
 </div></div>
 <div id="tutorial"><div id="tut-card">
 <h2>ピックルボールのルール（3分で分かる）</h2>
-<h3>操作</h3><ul><li>画面を<b>スワイプ</b>（マウスならドラッグ）して打ちます。<b>向き＝狙い</b>、<b>長さと速さ＝強さ</b>、<b>曲げながらスワイプ＝カーブ（サイドスピン）</b>。強く速いほどトップスピン、ゆっくり短いとバックスピン気味。</li><li>横画面や幅の広い縦画面では左のスティック（PCはWASD・矢印キー）でボールに近づき、右手で上にスワイプ。サーブ前は自分のサーブ位置の範囲で動けます。</li><li>短く払うとドロップ、長くゆっくり上に送るとロブ。高い球を速く強く打つとスマッシュ。走りながら打つと狙いがぶれます。</li><li>ふつうは黄色いリングが落下地点を示し、最後の一歩に補助が入り、むずかしいは完全手動でタイミングもシビアです。かんたんと幅の狭い縦画面は自動移動です。</li></ul>
+<h3>操作</h3><ul><li>画面を<b>スワイプ</b>（マウスならドラッグ）して打ちます。<b>向き＝狙い</b>、<b>長さと速さ＝強さ</b>、<b>曲げながらスワイプ＝カーブ（サイドスピン）</b>。強く速いほどトップスピン、ゆっくり短いとバックスピン気味。</li><li>横画面や幅の広い縦画面では左のスティック（PCはWASD・矢印キー）でボールに近づき、右手で上にスワイプ。サーブ前は自分のサーブ位置の範囲で動けます。</li><li>ネット近くで短く払うとディンク、後ろからならドロップ。長くゆっくり上に送るとロブ。高い球を速く強く打つとスマッシュ。走りながら打つと狙いがぶれます。</li><li>ふつうは黄色いリングが落下地点を示し、スティックを離すと最後の一歩に補助が入り、むずかしいは完全手動でタイミングもシビアです。かんたんと幅の狭い縦画面は自動移動です。</li></ul>
 <h3>スペシャルショット</h3><p>ラリー中に移動すると左上のゲージがたまります。満タンになると、次の返球が自動で<b id="skill-name"></b>に変わります。スワイプで左右を狙って、速い球をコートの奥へ打ち込みましょう。サーブには使わず、次のポイントにも持ち越せます。</p>
 <h3>サーブ</h3><ul><li>自分と<b>対角線（クロス）</b>のサービスコートへ入れます。</li><li>サーバーの得点が<b>偶数なら右</b>、<b>奇数なら左</b>から打ちます。</li></ul>
 <h3>2バウンドルール</h3><ul><li>サーブは相手が<b>バウンドさせてから</b>返す。リターンもサーブ側が<b>バウンドさせてから</b>打つ。そのあとはボレー（バウンドなし）もOK。</li></ul>
@@ -5173,11 +5173,10 @@ var lo = class {
       return;
     }
     // Small final step toward a reachable return, never take over the rally.
-    if (this.level === "normal" && this.pending && this.rules.lastHitter === "C"
+    if (this.level === "normal" && !input.x && !input.z && this.pending && this.rules.lastHitter === "C"
         && Math.hypot(this.ball.x-p.x,this.ball.z-p.z)<1.65 && this.ball.y<2) {
       const safeZ = p.z>xt.kitchen ? xt.kitchen+.04 : .45;
-      const assist = Math.max(0,1-Math.hypot(input.x,input.z));
-      this.approach(p,this.ball.x,Math.max(safeZ,this.ball.z+.35),2.6*assist);
+      this.approach(p,this.ball.x,Math.max(safeZ,this.ball.z+.35),2.6);
     }
     p.x = Vn(p.x,-4.05,4.05);
     p.z = Vn(p.z,.45,7.5);
@@ -5199,6 +5198,7 @@ var lo = class {
   setupPoint() {
     this.toss = null;
     this.P.swing = this.C.swing = 0;
+    this.P.stroke = this.C.stroke = null;
     let t = this.rules;
     (t.startPoint(),
       (this.stage = "serveWait"),
@@ -5338,6 +5338,12 @@ var lo = class {
       e = special.apply(e);
       this.charge = 0;
     }
+    if (e.kind==="drop" && Math.abs(s.z)<3.4) {
+      e = {...e,kind:"dink",speed:4.8,T:-15};
+    }
+    // Keep contact fixed through follow-through, even as the ball flies away.
+    s.stroke = {kind:e.kind, side:Vn((this.ball.x-s.x)*(t==="P"?1:-1),-.62,.72),
+      height:this.ball.y};
     const o = this.launch(t, e);
     ((s.swing = 0.3),
       (this.lastHitTime = this.t),
@@ -6362,6 +6368,7 @@ function athlete(home){
   }
   // Serve targets are in player space, independent of torso lean and footwork.
   let serveWeight=0, tossProgress=0;
+  let ready=0, low=0, shuffle=0, dink=0, lift=0, side=0, contactY=0;
   const inverseBody=body.quaternion.clone();
   const sides=[-1,1].map(d=>{
     const thigh=link(root,skin,.09,.122),shorts=link(root,navy,.126,.119),
@@ -6380,7 +6387,11 @@ function athlete(home){
     return (phase,run,swing,reach)=>{
       const stride=d*Math.sin(phase)*run
       const hip=new V(d*.106,body.position.y-.045,0)
-      const ankle=foot.position.set(d*.235+stride*.21,.123+Math.max(0,d*Math.cos(phase))*run*.18,d*.098+stride*.26)
+      // A wide base and short side steps keep the feet from crossing at the line.
+      const width=.235+.065*ready+.04*low;
+      const ankle=foot.position.set(d*(width+shuffle*.075*Math.sin(phase)),
+        .123+Math.max(0,d*Math.cos(phase))*run*(.16-.10*ready),
+        d*.098+stride*.24*(1-shuffle)-Math.max(0,d*side)*low*.24)
       const k=joint(hip,ankle,new V(d*.36,0,-1),.447)
       knee.position.copy(k);thigh(hip,k);shorts(hip,k,-.16,.67)
       calf(k,ankle);sock(k,ankle,.55,1.04)
@@ -6391,6 +6402,27 @@ function athlete(home){
         wrist.y+=swing*.47
         wrist.z-=swing*.19+reach*.07
         paddle.rotation.set(-.32-swing*.64,.45-swing,-1.28+swing*1.89+reach*.45)
+      }
+      if (ready>.001) {
+        // Hold the paddle up in front, then lower it by bending the knees.
+        const guard=ready*(1-swing);
+        wrist.lerp(new V(d*.18,.31,-.42),guard);
+        if(d===1) paddle.quaternion.slerp(paddle.quaternion.clone().setFromEuler(
+          paddle.rotation.clone().set(-.18,.12,.46)),guard);
+      }
+      if (low>.001) {
+        const backhand=side<.1;
+        const target=d<0 ? new V(-.39,1.03+.09*lift,-.28)
+          : new V(Vn(side+(backhand ? .19 : -.19),-.22,.47),
+              contactY+.13+.17*lift,-.52-.14*lift);
+        target.sub(body.position).applyQuaternion(inverseBody);
+        target.sub(shoulder).clampLength(0,.615).add(shoulder);
+        wrist.lerp(target,low);
+        if(d===1){
+          const angle=(backhand?1:-1)*(2.12-.35*lift);
+          const face=paddle.quaternion.clone().setFromEuler(paddle.rotation.clone().set(.38,0,angle));
+          paddle.quaternion.slerp(face.premultiply(inverseBody),low);
+        }
       }
       if (serveWeight>0) {
         const wind=Math.sin(Math.PI*tossProgress);
@@ -6420,16 +6452,30 @@ function athlete(home){
     const distance=Math.hypot(dx,dz)
     run+=(Math.min(1,distance/Math.max(.001,dt*3))-run)*Math.min(1,dt*15)
     phase+=Math.min(.6,distance*5)
-    const swing=Math.sin(Math.PI*player.swing/.3)
+    if(jt.stage!=="live") {ready=low=0;}
+    const near=jt.stage==="live" ? Vn((4.1-Math.abs(pz))/1.35,0,1) : 0;
+    ready+=(near-ready)*(1-Math.exp(-dt*16));
+    shuffle+=((distance>.001?Math.abs(dx)/distance:0)-shuffle)*(1-Math.exp(-dt*18));
+    const incoming=jt.rules.lastHitter===(home?"C":"P");
+    const proximity=Vn((2.5-Math.hypot(jt.ball.x-px,jt.ball.z-pz))/1.45,0,1);
+    const prep=incoming ? near*proximity*Vn((1.4-jt.ball.y)/.62,0,1) : 0;
+    dink=player.stroke?.kind==="dink" && player.swing>0 ? Vn(player.swing/.15,0,1) : 0;
+    lift=dink ? Vn((.30-player.swing)/.16,0,1) : 0;
+    low+=(Math.max(prep,dink)-low)*(1-Math.exp(-dt*24));
+    if(dink || prep>.05){
+      side=dink ? player.stroke.side : Vn((jt.ball.x-px)*(home?1:-1),-.62,.72);
+      contactY=Vn(dink ? player.stroke.height : jt.ball.y,.39,.91);
+    }
+    const swing=player.stroke?.kind==="dink" ? 0 : Math.sin(Math.PI*player.swing/.3);
     const reach=Math.max(0,1-Math.abs(jt.ball.z-pz)/2)*Math.max(-1,Math.min(1,(jt.ball.x-px)*(home?1:-1)*2))
-    body.position.y=.928+run*.049*Math.abs(Math.cos(phase))+.008*Math.sin(Kl*3)-.073*swing
-    body.rotation.set(-.275-run*.15,.2+.65*swing-.27*reach,-Math.max(-.2,Math.min(.2,dx*2))*(home?1:-1))
+    body.position.y=.928+run*.049*Math.abs(Math.cos(phase))+.008*Math.sin(Kl*3)-.073*swing-.085*ready-.14*low
+    body.rotation.set(-.275-run*.15-.26*low,.2+.65*swing-.27*reach-.36*side*low,-Math.max(-.2,Math.min(.2,dx*2))*(home?1:-1))
     const server=jt.rules.server===(home?"P":"C");
     const waiting=jt.stage==="serveWait" || jt.stage==="toss";
     serveWeight=!server ? 0 : waiting ? 1 :
       jt.stage==="live" && jt.rules.hits===1 ? Math.max(0,(player.swing-.17)/.13) : 0;
     tossProgress=jt.toss?.progress ?? (waiting?0:1);
-    if(serveWeight) inverseBody.copy(body.quaternion).invert();
+    if(serveWeight || low>.001) inverseBody.copy(body.quaternion).invert();
     for(const pose of sides)pose(phase,run,swing,reach)
   }
 }
@@ -6457,7 +6503,7 @@ var Wn = null,
   ar = Tt("gl");
 const stick = Tt("stick"), knob = Tt("knob");
 const keys = new Set();
-let stickId = null;
+let stickId = null, stickType = null;
 let stickBox = null;
 function moveKnob(x,z) {
   jt.setStick(x,z);
@@ -6491,27 +6537,36 @@ function stickVector(x,z,width) {
 }
 function readStick(event) {
   if (event.pointerId !== stickId) return;
+  if (event.pointerType==="mouse" && !event.buttons) return releaseStick(event);
   const {left,top,width,height} = stickBox;
   moveKnob(...stickVector(event.clientX-left-width/2,event.clientY-top-height/2,width));
 }
 function activeControls() {
-  return jt.manual && !mo && !ic && menu.hidden && (jt.stage==="serveWait"||jt.stage==="live");
+  return jt.manual && !mo && !ic && menu.hidden && ["serveWait","toss","live"].includes(jt.stage);
 }
 stick.onpointerdown = event=>{
-  if (!activeControls() || stickId!==null) return;
+  if (!activeControls()) return;
+  // A new primary contact of the same type means the previous one ended
+  // even if the browser never delivered its pointerup.
+  if (stickId!==null && !(event.isPrimary && event.pointerType===stickType)) return;
+  stickType = event.pointerType;
   event.preventDefault();
   stickId = event.pointerId;
   // Keep the same origin throughout a drag if browser chrome resizes the court.
   stickBox = stick.getBoundingClientRect();
-  stick.setPointerCapture(stickId);
+  try { stick.setPointerCapture(stickId); } catch { /* Window listeners track uncaptured touches. */ }
   readStick(event);
 };
-stick.onpointermove = readStick;
-stick.onpointerup = stick.onpointercancel = stick.onlostpointercapture = event=>{
+function releaseStick(event) {
   if (event.pointerId!==stickId) return;
   stickId = null;
   keyboardMove();
-};
+}
+// Keep tracking the original finger outside the pad even if capture is lost.
+window.addEventListener("pointermove",readStick,true);
+window.addEventListener("pointerup",releaseStick,true);
+window.addEventListener("pointercancel",releaseStick,true);
+document.addEventListener("visibilitychange",()=>{if(document.hidden) clearControls()});
 const directions = {KeyW:[0,-1],KeyS:[0,1],KeyA:[-1,0],KeyD:[1,0],
   ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
 function keyboardMove() {
@@ -7252,7 +7307,7 @@ Tt("share-file").onclick=async()=>{
 function Bu(i) {
   if (i.special) return "⚡ "+i.special.name;
   let t = [];
-  const label = {drop:"ドロップ",lob:"ロブ",drive:"ドライブ",smash:"スマッシュ"}[i.kind];
+  const label = {dink:"ディンク",drop:"ドロップ",lob:"ロブ",drive:"ドライブ",smash:"スマッシュ"}[i.kind];
   if (label) t.push(label);
   return (
     t.push("パワー " + Math.round(i.power * 100) + "%"),
