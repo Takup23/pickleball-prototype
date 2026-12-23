@@ -1,0 +1,8 @@
+{
+  "name": "pickleball-prototype",
+  "private": true,
+  "scripts": {
+    "test": "node tests/match.mjs && node tests/doubles.mjs && node tests/online.mjs && node tests/metrics.mjs",
+    "dev": "sh deploy.sh dev"
+  }
+}

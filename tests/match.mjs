@@ -1,13 +1,11 @@
-// Test the bundled simulation without starting WebGL or analytics.
+// Test the shared simulation without starting WebGL or analytics.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { createRequire } from "node:module";
 
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-const start = html.indexOf("\nvar xt = {");
-const end = html.indexOf("\nvar co = {", start);
-assert.ok(start >= 0 && end > start, "Simulation boundaries changed");
-const Game = runInNewContext(html.slice(start, end) + "\nlo");
+const {Game} = createRequire(import.meta.url)("../js/sim.js");
 
 const serve = new Game({seed: 32});
 assert.ok(serve.playerSwipe({dx: -145, dy: -340, dur: .1, H: 800, curv: 0}));
