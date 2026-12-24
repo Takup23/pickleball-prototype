@@ -1003,6 +1003,8 @@ class Game {
     if (!this.doubles) return this.sides[side][0];
     if (this.rules.hits === 1) return this.receiver;
     if (this.claim?.side === side) return this.claim;
+    const human = this.sides[side].find(a => a.human), mate = this.sides[side].find(a => !a.human);
+    if (human && mate) return this.claim = this.leaveToMate(human,mate) ? mate : human;
     let best = null, cost = Infinity;
     for (const actor of this.sides[side]) {
       const spot = this.plan(actor);
@@ -1013,6 +1015,16 @@ class Game {
       if (distance < cost) { cost = distance; best = actor; }
     }
     return this.claim = best;
+  }
+  // A CPU teammate is there to help: the person gets everything down the middle.
+  // The CPU takes balls clearly nearer its own side, or out of the person's reach.
+  leaveToMate(human, mate) {
+    const at = this.plan(human) || this.ball;
+    if (Math.abs(at.x-human.x) > Math.abs(at.x-mate.x)+1) return true;
+    const late = (actor, spot, reaction) => Math.hypot(spot.x-actor.x,spot.z-actor.z)
+      - xu*actor.stats.reach > this.speedOf(actor)*Math.max(0,spot.t-reaction);
+    const cover = this.plan(mate);
+    return Boolean(at.t !== undefined && late(human,at,.25) && cover && !late(mate,cover,Hn[this.level].react));
   }
   speedOf(actor) {
     return (actor.human ? 5.8 : Hn[this.level].speed)*actor.stats.speed;

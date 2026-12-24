@@ -30,6 +30,39 @@ for (const firstServer of ["P","C"]) {
   assert.ok(Math.abs(g.partner(g.receiver).z) < 3.2);
 }
 
+{ // A CPU teammate leaves the person's side to them, even when they stand deep.
+  const taken = {own:[0,0],mate:[0,0]};
+  for (let seed = 1; seed <= 8; seed++) {
+    const g = new Game({level:"normal",doubles:true,autoPlayer:true,volleyMode:1,seed});
+    const me = g.P;
+    me.manualInput = true;
+    let ball = null, since = 0;
+    for (let i = 0; i < 30000 && g.stage !== "gameOver"; i++) {
+      const mine = g.stage === "live" && g.rules.lastHitter === "C" && g.claimant("P") === me;
+      const spot = mine && since > .3 ? g.plan(me) : null;
+      const x = (spot ? spot.x : mine ? me.x : me.lane*1.45)-me.x, z = (spot ? spot.z+.4 : mine ? me.z : 6.2)-me.z;
+      const d = Math.hypot(x,z);
+      me.stick = g.stage === "live" && d > .12 ? {x:x/d,z:z/d} : {x:0,z:0};
+      since += 1/60;
+      g.update(1/60);
+      for (const e of g.drain()) {
+        if (e.type === "hit" && e.who === "P" && ball) { taken[ball][e.by]++; ball = null; }
+        if ((e.type === "hit" || e.type === "serve") && e.who === "C") since = 0;
+        if (e.type === "hit" && e.who === "C") {
+          const at = (g.plan(me) || g.ball).x*me.lane;
+          ball = at > .5 ? "own" : at < -.5 ? "mate" : null;
+        }
+        if (e.type === "point") ball = null;
+      }
+      if (g.stage === "pointOver") g.next();
+    }
+  }
+  const share = ([person,cpu]) => cpu/(person+cpu);
+  assert.ok(taken.own[0] > 40 && share(taken.own) < .1,`CPU teammate poaches ${JSON.stringify(taken)}`);
+  assert.ok(share(taken.mate) > .8,`CPU teammate leaves its own side ${JSON.stringify(taken)}`);
+  console.log("CPU teammate",taken);
+}
+
 for (const level of ["easy","normal"]) {
   const g = new Game({level,doubles:true,autoPlayer:true,volleyMode:1,seed:11});
   const hits = {P0:0,P1:0,C0:0,C1:0}, servers = new Set();
