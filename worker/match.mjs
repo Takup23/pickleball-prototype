@@ -1,0 +1,177 @@
+// Matchmaking and the authoritative match, free of any Cloudflare API so that
+// tests can drive them directly. worker/index.mjs supplies sockets and timers.
+import sim from "../js/sim.js";
+import roster from "../js/roster.js";
+const {Game} = sim, {character, cleanLook, randomLook} = roster;
+
+export const seatsFor = mode => mode === "doubles" ? 4 : 2;
+// Two people in a doubles match face each other, each with a CPU partner.
+const order = {singles:[["P",0],["C",0]], doubles:[["P",0],["C",0],["P",1],["C",1]]};
+
+export class Queue {
+  // openRoom(mode, looks) resolves to one {room, token} ticket per look.
+  constructor({openRoom, wait = 12000}) {
+    this.openRoom = openRoom;
+    this.wait = wait;
+    this.waiting = [];
+  }
+  join(client, {mode, look} = {}) {
+    if (mode !== "singles" && mode !== "doubles") return client.close();
+    if (this.waiting.length >= 500) return this.giveUp({client});
+    const entry = {client, mode, look:cleanLook(look)};
+    this.waiting.push(entry);
+    entry.timer = setTimeout(() => this.expire(entry), this.wait);
+    const group = this.waiting.filter(e => e.mode === mode);
+    this.announce(mode);
+    if (group.length >= seatsFor(mode)) return this.start(group.slice(0,seatsFor(mode)));
+  }
+  leave(client) {
+    const entry = this.waiting.find(e => e.client === client);
+    if (!entry) return;
+    this.remove(entry);
+    this.announce(entry.mode);
+  }
+  remove(entry) {
+    clearTimeout(entry.timer);
+    this.waiting = this.waiting.filter(e => e !== entry);
+  }
+  announce(mode) {
+    const group = this.waiting.filter(e => e.mode === mode);
+    for (const {client} of group) client.send({t:"wait", found:group.length, need:seatsFor(mode)});
+  }
+  expire(entry) {
+    const group = this.waiting.filter(e => e.mode === entry.mode);
+    // A doubles match can start short-handed; CPUs take the empty seats.
+    if (group.length >= 2) return this.start(group);
+    this.remove(entry);
+    this.giveUp(entry);
+  }
+  giveUp({client}) {
+    client.send({t:"cpu"});
+    client.close();
+  }
+  async start(entries) {
+    entries.forEach(entry => this.remove(entry));
+    try {
+      const tickets = await this.openRoom(entries[0].mode, entries.map(e => e.look));
+      entries.forEach(({client},i) => { client.send({t:"match", ...tickets[i]}); client.close(); });
+    } catch {
+      entries.forEach(entry => this.giveUp(entry));
+    }
+  }
+}
+
+const number = (value, lo, hi) => Number.isFinite(value) ? Math.max(lo,Math.min(hi,value)) : null;
+const round = value => Math.round(value*1000)/1000;
+
+export class Match {
+  static idleAfter = 30;     // seconds without input before a CPU plays on
+  static joinWithin = 7;     // seconds to wait for everyone's connection
+  static pointPause = 3.4;
+  constructor({mode, tickets, seed = 1}) {
+    const doubles = mode === "doubles", rng = sim.seededRandom(seed);
+    this.mode = mode;
+    const taken = tickets.map(t => t.look.char);
+    const players = {P:[],C:[]};
+    this.seats = order[mode].map(([side,index],i) => {
+      const ticket = tickets[i];
+      const look = ticket ? cleanLook(ticket.look) : randomLook(rng,taken);
+      if (!ticket) taken.push(look.char);
+      const {stats,skill} = character(look.char);
+      players[side][index] = {look, stats, skill:roster.skills[skill], human:false};
+      return {side, index, look, token:ticket?.token, client:null, idle:0};
+    });
+    this.game = new Game({doubles, players, level:"normal", volleyMode:1, seed,
+      firstServer:rng()<.5?"P":"C", serveClock:12});
+    for (const seat of this.seats) seat.actor = this.game.sides[seat.side][seat.index];
+    this.started = false;
+    this.done = false;
+    this.clock = 0;       // seconds since the room opened
+    this.pauseUntil = 0;
+    this.emptySince = 0;
+  }
+  connect(token, client) {
+    const seat = token && this.seats.find(s => s.token === token);
+    if (!seat || this.done) { client.close(); return null; }
+    seat.client?.close();
+    seat.client = client;
+    seat.idle = 0;
+    seat.actor.human = true;
+    // Until the client says otherwise, move the player automatically.
+    seat.actor.manualInput ??= false;
+    client.send({t:"hello", mode:this.mode, side:seat.side, index:seat.index,
+      seats:this.seats.map(({side,index,look,token}) => ({side,index,look,cpu:!token}))});
+    return seat;
+  }
+  disconnect(seat, client) {
+    if (seat.client !== client) return;
+    seat.client = null;
+    this.release(seat);
+  }
+  release(seat) {
+    Object.assign(seat.actor, {human:false, pending:null, stick:{x:0,z:0}});
+  }
+  receive(seat, message) {
+    const {game} = this, {actor} = seat;
+    if (!message || typeof message !== "object") return;
+    if (message.t === "mode") actor.manualInput = message.manual === true;
+    else if (message.t === "stick") {
+      const x = number(message.x,-1,1), z = number(message.z,-1,1);
+      if (x === null || z === null) return;
+      game.setStick(x,z,actor);
+      if (x || z) this.wake(seat);
+    } else if (message.t === "swipe") {
+      const gesture = {dx:number(message.dx,-4000,4000), dy:number(message.dy,-4000,4000),
+        dur:number(message.dur,.05,5), curv:number(message.curv,-2,2), H:number(message.H,200,4000)};
+      if (Object.values(gesture).includes(null)) return;
+      this.wake(seat);
+      if (this.started) game.playerSwipe(gesture,actor);
+    }
+  }
+  wake(seat) {
+    seat.idle = 0;
+    seat.actor.human = true;
+  }
+  get people() { return this.seats.filter(s => s.client).length; }
+  tick(dt) {
+    if (this.done) return;
+    this.clock += dt;
+    if (this.people) this.emptySince = this.clock;
+    else if (this.clock-this.emptySince > 10) { this.done = true; return; }
+    if (!this.started) {
+      const missing = this.seats.some(s => s.token && !s.client);
+      if (missing && this.clock < Match.joinWithin) return;
+      this.started = true;
+      this.pauseUntil = this.clock+2.5;       // time for the line-up card
+      this.game.setupPoint();
+    }
+    const {game} = this;
+    if (this.clock >= this.pauseUntil) {
+      if (game.stage === "pointOver") game.next();
+      for (let left = dt; left > 0; left -= .1) game.update(Math.min(left,.1));
+      if (game.stage === "live" || game.stage === "serveWait") for (const seat of this.seats) {
+        if (!seat.client || !seat.actor.human) continue;
+        seat.idle += dt;
+        if (seat.idle > Match.idleAfter) this.release(seat);
+      }
+    }
+    const state = this.snapshot();
+    if (state.e.some(e => e.type === "point")) this.pauseUntil = this.clock+Match.pointPause;
+    for (const seat of this.seats) seat.client?.send(state);
+    if (game.stage === "gameOver") this.done = true;
+  }
+  snapshot() {
+    const g = this.game, {ball:b, rules:r} = g;
+    const claim = g.doubles && g.stage === "live" ? g.claimant(r.receiver_of(r.lastHitter)) : null;
+    return {t:"s", T:round(this.clock), stage:g.stage, toss:g.toss ? round(g.toss.progress) : null,
+      b:[b.x,b.y,b.z,b.vx,b.vy,b.vz,b.wx,b.wy,b.wz].map(round),
+      p:this.seats.map(({actor:a}) => [round(a.x),round(a.z),round(a.swing),round(a.charge),a.human?1:0,
+        a.stroke ? [a.stroke.kind,round(a.stroke.side),round(a.stroke.height)] : 0]),
+      r:{score:[r.score.P,r.score.C], server:r.server, serverIndex:r.serverIndex, serverNumber:r.serverNumber,
+        right:[r.right.P,r.right.C], hits:r.hits, bounces:r.bounces, last:r.lastHitter},
+      h:round(g.lastHitTime),
+      // Whose ball it is, for the "yours / partner's" hint in doubles.
+      c:claim && [claim.side,claim.index],
+      e:g.drain()};
+  }
+}
