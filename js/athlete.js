@@ -276,12 +276,8 @@
     bat.oval(trim,0,.245,0,.05,.008,.0112,[0,0,.5]);
     bat.done();
 
-    // Serve targets are in player space, independent of torso lean and footwork.
-    let serveWeight = 0, tossProgress = 0;
-    let ready = 0, low = 0, shuffle = 0, dink = 0, lift = 0, side = 0, contactY = 0, show = 0;
-    const inverseBody = body.quaternion.clone();
     const L = size.limb, sx = .19*w;
-    const sides = [-1,1].map(d => {
+    const arms = [-1,1].map(d => {
       const thigh = limb(root,skinMat,[[0,.082*L],[.25,.086*L],[.6,.069*L],[.88,.055*L],[1,.052*L]]),
         shorts = limb(root,bottomMat,a.bottom === "skirt" ? [[0,.09*L],[.6,.092*L],[1,.079*L]]
           : [[0,.1*L],[.4,.107*L],[.96,.104*L],[1,.098*L],[.97,.06*L]]),
@@ -306,130 +302,296 @@
       shoe.done();
       foot.rotation.y = -d*.24;
       const hand = new Group(); body.add(hand);
-      const palm = baked(hand), grip = d === 1;
+      const palm = baked(hand), holds = d === 1;
       palm.oval(a.skin,0,.026,0,.03,.04,.0185);
-      for (let i = 0; i < 4; i++) palm.oval(shade(a.skin,.97),(i-1.5)*.0145,grip ? .05 : .068,grip ? -.021 : -.007,.0078,grip ? .019 : .026,.0085,[grip ? 1.1 : .3,0,0],8);
+      for (let i = 0; i < 4; i++) palm.oval(shade(a.skin,.97),(i-1.5)*.0145,holds ? .05 : .068,holds ? -.021 : -.007,.0078,holds ? .019 : .026,.0085,[holds ? 1.1 : .3,0,0],8);
       palm.oval(a.skin,-d*.031,.032,-.012,.0085,.024,.0095,[.4,0,d*.6],8);
       palm.done();
-      return (phase,run,swing,reach) => {
-        const stride = d*Math.sin(phase)*run;
+      // Reach for a foot and a wrist position; the joints in between follow.
+      return {d, foot, reach(footAt, pitch, wristAt) {
         const hip = new V(d*.098*w,body.position.y-.06,0);
-        // A wide base and short side steps keep the feet from crossing at the line.
-        const width = (.225+.065*ready+.04*low)*(1-show)+.135*show;
-        const ankle = foot.position.set(d*(width+shuffle*.075*Math.sin(phase)),
-          .108+Math.max(0,d*Math.cos(phase))*run*(.16-.10*ready),
-          (d*.098)*(1-show)-show*d*.03+stride*.24*(1-shuffle)-Math.max(0,d*side)*low*.24);
-        const k = joint(hip,ankle,new V(d*.3,0,-1),.445);
+        // A leg cannot stretch: at the end of a stride the heel comes off the ground.
+        const ankle = foot.position.copy(footAt).sub(hip).clampLength(0,.88).add(hip);
+        foot.rotation.set(-pitch-clamp((ankle.y-footAt.y)*2.2,0,.7),-d*.2,0);
+        const k = joint(hip,ankle,new V(d*.24,0,-1),.445);
         knee.position.copy(k); thigh(hip,k); shorts(hip,k,-.12,a.bottom === "skirt" ? .4 : .62);
         calf(k,ankle); sock(k,ankle,.62,1.03);
         const shoulder = new V(d*sx,.415,0);
-        const wrist = hand.position.set(d*(.34+.066*run),.083+stride*.17,-.37+stride*.19);
-        if (d === 1) {
-          wrist.x += reach*.14-swing*.46;
-          wrist.y += swing*.47;
-          wrist.z -= swing*.19+reach*.07;
-          paddle.rotation.set(-.32-swing*.64,.45-swing,-1.28+swing*1.89+reach*.45);
-        }
-        if (ready > .001) {
-          // Hold the paddle up in front, then lower it by bending the knees.
-          const guard = ready*(1-swing);
-          wrist.lerp(new V(d*.18,.31,-.42),guard);
-          if (d === 1) paddle.quaternion.slerp(paddle.quaternion.clone().setFromEuler(
-            paddle.rotation.clone().set(-.18,.12,.46)),guard);
-        }
-        if (low > .001) {
-          const backhand = side<.1;
-          const target = d<0 ? new V(-.39,1.03+.09*lift,-.28)
-            : new V(clamp(side+(backhand ? .19 : -.19),-.22,.47),contactY+.13+.17*lift,-.52-.14*lift);
-          target.sub(body.position).applyQuaternion(inverseBody);
-          target.sub(shoulder).clampLength(0,.6).add(shoulder);
-          wrist.lerp(target,low);
-          if (d === 1) {
-            const angle = (backhand?1:-1)*(2.12-.35*lift);
-            const pose = paddle.quaternion.clone().setFromEuler(paddle.rotation.clone().set(.38,0,angle));
-            paddle.quaternion.slerp(pose.premultiply(inverseBody),low);
-          }
-        }
-        if (serveWeight > 0) {
-          const wind = Math.sin(Math.PI*tossProgress), strike = tossProgress**3;
-          const target = d<0
-            ? new V(serveHold.x-.09*wind,serveHold.y-.105-.27*tossProgress,serveHold.z+.22*tossProgress)
-            : new V(serveContact.x-.251+.1*wind,serveContact.y-.09*(1-strike)-.16*wind,
-                    serveContact.z+.086+.27*(1-strike)+.18*wind);
-          wrist.lerp(target.sub(body.position).applyQuaternion(inverseBody),serveWeight);
-          if (d === 1) {
-            const turn = paddle.quaternion.clone().setFromAxisAngle(new V(0,0,1),-Math.PI/2-.58*wind);
-            paddle.quaternion.slerp(turn.premultiply(inverseBody),serveWeight);
-          }
-        }
-        if (show > 0) {
-          // Relaxed stance for the character screen: one hand on the hip.
-          wrist.lerp(d<0 ? new V(-.2*w,.02,.02) : new V(.33*w,.06,-.2),show);
-          if (d === 1) paddle.quaternion.slerp(paddle.quaternion.clone().setFromEuler(
-            paddle.rotation.clone().set(-.25,.5,-.62)),show);
-        }
-        const e = joint(shoulder,wrist,new V(d*.48,-1+show*.6,.75),.3);
+        const wrist = hand.position.copy(wristAt).sub(body.position).applyQuaternion(inverseBody);
+        wrist.sub(shoulder).clampLength(.16,.59).add(shoulder);
+        // Elbows hang down, and lift outward when the hand goes overhead.
+        const high = clamp((wrist.y-.35)/.35,0,1);
+        const e = joint(shoulder,wrist,new V(d*(.48+high*.7),-1+high*.6,.75-high*.5),.3);
         elbow.position.copy(e);
         upper(shoulder,e); sleeve(shoulder,e,-.02,.5);
         lower(e,wrist); band(e,wrist,.8,.95);
         hand.quaternion.setFromUnitVectors(up,wrist.clone().sub(e).normalize());
         // The handle sits in the palm rather than at the wrist.
-        if (d === 1) paddle.position.copy(wrist).add(new V(0,.03,-.008).applyQuaternion(hand.quaternion));
-      };
+        if (d === 1) {
+          paddle.position.copy(wrist).add(new V(0,.03,-.008).applyQuaternion(hand.quaternion));
+          paddle.quaternion.copy(grip.turn).premultiply(inverseBody);
+        }
+      }};
     });
 
-    let px, pz, phase = 0, run = 0;
+    // ---- Motion ----
+    // Hands, paddle and torso always ease from where they are toward a target
+    // pose, so every action flows into the next one. Positions are in the
+    // player's own space: x to their right, y up from the ground, -z ahead.
+    const inverseBody = body.quaternion.clone();
+    const basis = new root.matrix.constructor();
+    function aim(tip, face) {
+      const y = new V(...tip).normalize(), z = new V(...face);
+      z.addScaledVector(y,-z.dot(y)).normalize();
+      return root.quaternion.clone().setFromRotationMatrix(basis.makeBasis(y.clone().cross(z),y,z));
+    }
+    const ease = (dt, rate) => 1-Math.exp(-dt*rate);
+    const smooth = t => t*t*(3-2*t);
+    const grip = {turn:aim([-.25,.9,-.3],[-.2,0,-1])};
+    const right = new V(.26,1.08,-.4), left = new V(-.12,1.08,-.42);
+    const lean = {pitch:-.2, yaw:0, roll:0}, gaze = {x:0,y:0};
+    const feet = [-1,1].map(d => ({d, x:0, z:0, from:new V(), time:1, length:.2, lift:0, pitch:0}));
+    let px, pz, vx = 0, vz = 0, facing = 0, height = .93, low = 0, windup = 0, forehand = true, high = false;
+    let sinceHit = 9, lastSwing = 0, stroke = null, seenHit = 0, hop = 9, sinceStage = 0, stage = "";
+
+    // One stroke is three poses. `s` and `h` are where the ball is met.
+    function strokePose(part, kind, s, h, fore) {
+      const m = fore ? 1 : -1;
+      if (kind === "smash") return {
+        back:{r:[.3,1.62,.12], tip:[.05,.45,.9], face:[0,.9,-.45], l:[-.2,1.72,-.36], yaw:-.6, pitch:.02},
+        contact:{r:[clamp(s*.6,-.05,.35),Math.max(1.35,h-.2),-.36], tip:[.1,1,-.25], face:[0,-.25,-1], l:[-.3,1.2,-.24], yaw:.05, pitch:-.24},
+        follow:{r:[-.12,.92,-.46], tip:[-.35,-.55,-.75], face:[.1,-.8,.6], l:[-.36,1.02,-.05], yaw:.55, pitch:-.46},
+      }[part];
+      if (kind === "dink") return {
+        back:{r:[clamp(s-m*.2,-.34,.5),h+.1,-.34], tip:[m*.85,-.5,-.15], face:[0,.25,-1], l:[-.34,.98,-.34], yaw:-m*.2, pitch:-.4},
+        contact:{r:[clamp(s-m*.2,-.34,.5),h+.1,-.5], tip:[m*.85,-.5,-.25], face:[0,.3,-1], l:[-.36,.98,-.3], yaw:-m*.08, pitch:-.42},
+        follow:{r:[clamp(s-m*.24,-.34,.5),h+.27,-.58], tip:[m*.8,-.1,-.45], face:[0,.55,-1], l:[-.36,1,-.26], yaw:m*.05, pitch:-.38},
+      }[part];
+      // Soft shots stop early; lobs finish high; drives wrap around the body.
+      const soft = kind === "drop", lift = kind === "lob" || kind === "serve";
+      return {
+        back:fore ? {r:[.5,.93,.14], tip:[.5,.72,.5], face:[-.8,.1,-.5], l:[-.1,1.16,-.44], yaw:-.75, pitch:-.2}
+          : {r:[-.26,.97,-.16], tip:[-.72,.6,.36], face:[.5,0,-.8], l:[-.3,1.02,-.16], yaw:.7, pitch:-.2},
+        contact:{r:[clamp(s-m*.22,-.3,.52),clamp(h+.02,.62,1.5),-.46], tip:[m,clamp((h-.8)*.5,-.35,.3),-.2], face:[0,lift ? .4 : .05,-1],
+          l:fore ? [-.34,1.1,-.22] : [-.4,1,.02], yaw:-m*.12, pitch:-.24},
+        follow:fore
+          ? {r:soft ? [.16,1.08,-.56] : lift ? [.02,1.5,-.42] : [-.2,1.32,-.34], tip:soft ? [.5,.6,-.6] : lift ? [-.1,1,-.1] : [-.65,.7,.15],
+             face:[.4,.3,-.8], l:[-.36,1.02,-.1], yaw:soft ? .1 : .62, pitch:-.2}
+          : {r:soft ? [.02,1.06,-.56] : lift ? [.24,1.48,-.4] : [.44,1.26,-.36], tip:soft ? [-.5,.6,-.6] : [.6,.8,-.1],
+             face:[-.4,.3,-.8], l:[-.42,.96,.08], yaw:soft ? -.05 : -.42, pitch:-.2},
+      }[part];
+    }
+
+    // Until the game has settled who takes the ball, only the closer partner winds up.
+    const nearest = (game, player) => game.actors.every(a => a === player || a.side !== player.side
+      || Math.hypot(a.x-game.ball.x,a.z-game.ball.z) >= Math.hypot(player.x-game.ball.x,player.z-game.ball.z));
+
+    // Plant each foot in the world and step only when the body has moved away.
+    function walk(dt, yaw, width, stagger, lunge) {
+      const speed = Math.hypot(vx,vz), cos = Math.cos(yaw), sin = Math.sin(yaw);
+      const home = foot => {
+        const x = foot.d*(width+Math.max(0,foot.d*lunge)*.1), z = foot.d*stagger-Math.max(0,foot.d*lunge)*.22;
+        return [px+x*cos+z*sin, pz-x*sin+z*cos];
+      };
+      const error = foot => { const [x,z] = home(foot); return Math.hypot(x-foot.x,z-foot.z); };
+      const [a,b] = feet;
+      for (const foot of feet) {
+        const other = foot === a ? b : a;
+        const free = other.time >= 1 || speed > 2.6 && other.time > .8;
+        // The foot that lags furthest behind goes first.
+        if (foot.time >= 1 && free && error(foot) > .07+speed*.035 && (other.time < 1 || error(foot) >= error(other))) {
+          foot.from.set(foot.x,0,foot.z);
+          foot.time = 0;
+          foot.length = clamp(.27-speed*.022,.15,.27);
+        }
+        if (foot.time < 1) {
+          foot.time = Math.min(1,foot.time+dt/foot.length);
+          const [x,z] = home(foot), t = smooth(foot.time), ahead = foot.length*.5;
+          foot.x = foot.from.x+(x+vx*ahead-foot.from.x)*t;
+          foot.z = foot.from.z+(z+vz*ahead-foot.from.z)*t;
+          foot.lift = Math.sin(Math.PI*foot.time)*(.035+Math.min(.13,speed*.026));
+          // Push off with the toes, land on the heel.
+          foot.pitch = Math.cos(Math.PI*foot.time)*Math.min(.55,speed*.11);
+        } else { foot.lift = 0; foot.pitch *= 1-ease(dt,25); }
+      }
+    }
+    const local = (x, z, yaw) => {
+      const dx = x-px, dz = z-pz, cos = Math.cos(yaw), sin = Math.sin(yaw);
+      return [dx*cos-dz*sin, dx*sin+dz*cos];
+    };
+    function settle(yaw) {
+      vx = vz = 0;
+      for (const foot of feet) {
+        const x = foot.d*.25, z = foot.d*.07;
+        Object.assign(foot,{x:px+x*Math.cos(yaw)+z*Math.sin(yaw), z:pz-x*Math.sin(yaw)+z*Math.cos(yaw), time:1, lift:0, pitch:0});
+      }
+    }
+    // Ease every joint target by its own rate, then solve the limbs.
+    function moveTo(pose, dt, rate) {
+      const k = ease(dt,rate);
+      right.lerp(new V(...pose.r),k);
+      left.lerp(new V(...pose.l),k);
+      grip.turn.slerp(pose.turn || aim(pose.tip,pose.face),k);
+      const slow = ease(dt,Math.min(rate,24));
+      lean.yaw += (pose.yaw-lean.yaw)*slow;
+      lean.pitch += (pose.pitch-lean.pitch)*ease(dt,Math.min(rate,12));
+    }
+
     return {
       root, look,
+      // For checks: where the feet really are, and whether they are planted.
+      feet,
       update(player, game, time, dt) {
-        const home = player.side === "P", f = home ? 1 : -1;
-        root.rotation.y = home ? 0 : Math.PI;
-        show = 0;
-        const dx = player.x-(px ?? player.x), dz = player.z-(pz ?? player.z);
+        const homeSide = player.side === "P", f = homeSide ? 1 : -1, base = homeSide ? 0 : Math.PI;
+        const {ball, rules} = game, live = game.stage === "live";
+        const jumped = px === undefined || Math.hypot(player.x-px,player.z-pz) > .5+dt*7;
+        const oldX = px, oldZ = pz;
         px = player.x; pz = player.z;
-        root.position.set(px,0,pz);
-        const distance = Math.hypot(dx,dz);
-        run += (Math.min(1,distance/Math.max(.001,dt*3))-run)*Math.min(1,dt*15);
-        phase += Math.min(.6,distance*5);
-        const live = game.stage === "live", ball = game.ball;
-        if (!live) ready = low = 0;
-        const near = live ? clamp((4.1-Math.abs(pz))/1.35,0,1) : 0;
-        ready += (near-ready)*(1-Math.exp(-dt*16));
-        shuffle += ((distance>.001 ? Math.abs(dx)/distance : 0)-shuffle)*(1-Math.exp(-dt*18));
-        const incoming = game.rules.lastHitter === (home ? "C" : "P");
-        const proximity = clamp((2.5-Math.hypot(ball.x-px,ball.z-pz))/1.45,0,1);
-        // Only the teammate who is taking the ball bends down to it.
-        const taking = !game.doubles || !game.claim || game.claim === player;
-        const prep = incoming && taking ? near*proximity*clamp((1.4-ball.y)/.62,0,1) : 0;
-        dink = player.stroke?.kind === "dink" && player.swing > 0 ? clamp(player.swing/.15,0,1) : 0;
-        lift = dink ? clamp((.30-player.swing)/.16,0,1) : 0;
-        low += (Math.max(prep,dink)-low)*(1-Math.exp(-dt*24));
-        if (dink || prep > .05) {
-          side = dink ? player.stroke.side : clamp((ball.x-px)*f,-.62,.72);
-          contactY = clamp(dink ? player.stroke.height : ball.y,.39,.91);
+        if (jumped) { facing = 0; settle(base); }
+        else if (dt > 0) {
+          const k = ease(dt,16);
+          vx += ((px-oldX)/dt-vx)*k;
+          vz += ((pz-oldZ)/dt-vz)*k;
         }
-        const swing = player.stroke?.kind === "dink" ? 0 : Math.sin(Math.PI*player.swing/.3);
-        const reach = Math.max(0,1-Math.abs(ball.z-pz)/2)*clamp((ball.x-px)*f*2,-1,1);
-        body.position.y = .928+run*.049*Math.abs(Math.cos(phase))+.008*Math.sin(time*3+player.index)-.073*swing-.085*ready-.14*low;
-        body.rotation.set(-.275-run*.15-.26*low,.2+.65*swing-.27*reach-.36*side*low,-clamp(dx*2,-.2,.2)*f);
-        // Keep the eyes level while the torso leans.
-        head.rotation.set(.2+.2*low,-.15-.4*swing,0);
+        if (game.stage !== stage) { stage = game.stage; sinceStage = 0; }
+        sinceStage += dt;
+        const speed = Math.hypot(vx,vz), run = clamp((speed-.6)/3.6,0,1);
+
+        // A rising swing timer is the moment of contact.
+        sinceHit += dt;
+        if (player.swing > lastSwing+.02) {
+          sinceHit = 0;
+          stroke = player.stroke ? {...player.stroke} : {kind:"serve", side:serveContact.x, height:serveContact.y};
+          stroke.fore = stroke.kind === "smash" || stroke.kind === "serve" || (windup > .4 ? forehand : stroke.side > -.04);
+          // Met above the shoulder, any firm shot is struck overhead.
+          if (stroke.height > 1.45 && stroke.kind !== "dink") stroke.kind = "smash";
+        }
+        lastSwing = player.swing;
+        const striking = sinceHit < (stroke?.kind === "dink" ? .3 : .42);
+
+        // Read the incoming ball: how soon it arrives and on which side.
+        const incoming = live && rules.lastHitter && rules.lastHitter !== player.side;
+        const taking = incoming && (!game.doubles || (rules.hits === 1 ? game.receiver === player
+          : game.claim ? game.claim === player : nearest(game,player)));
+        const bx = (ball.x-px)*f, bz = (ball.z-pz)*f, pace = Math.max(3,Math.hypot(ball.vx,ball.vz));
+        const arrival = Math.hypot(bx,bz)/pace;
+        // Height when it gets here, so a dropping lob is not met with a smash pose.
+        const flight = Math.min(arrival,.8), meet = Math.max(.4,ball.y+ball.vy*flight-4.9*flight*flight);
+        const passing = clamp(bx+ball.vx*f*clamp(-bz/Math.max(1,ball.vz*f),0,.8),-1.4,1.4);
+        const prepare = taking && !striking && bz < .7 && Math.abs(bx) < 3 ? clamp((.85-arrival)/.4,0,1) : 0;
+        if (prepare > 0 && windup < .25) forehand = passing > -.08;
+        windup += (prepare-windup)*ease(dt,14);
+        high = windup > .05 && meet > (high ? 1.3 : 1.5);
+        const nearNet = clamp((4.1-Math.abs(pz))/1.35,0,1);
+        const soft = nearNet > .5 && meet < 1.05 && pace < 9;
+
+        // A small split step as the opponent strikes.
+        hop += dt;
+        if (game.lastHitTime !== seenHit) { seenHit = game.lastHitTime; if (incoming) hop = 0; }
+        const spring = hop < .2 ? Math.sin(Math.PI*hop/.2) : 0;
+        const land = hop > .2 && hop < .5 ? Math.sin(Math.PI*(hop-.2)/.3) : 0;
+
+        // Turn the hips into a run, and square up again to hit.
+        const sideways = vx*f, turn = -Math.atan2(sideways,Math.abs(vz)+.4)*clamp((speed-1.6)/2.6,0,1)*(1-Math.max(windup*.8,striking ? 1 : 0));
+        facing += (clamp(turn,-.95,.95)-facing)*ease(dt,9);
+        const yaw = base+facing;
+        root.position.set(px,0,pz);
+        root.rotation.y = yaw;
+
+        const bend = striking && stroke.kind === "dink" ? clamp((1.15-stroke.height)/.6,0,1)
+          : windup*clamp((1.15-meet)/.65,0,1)*(soft ? 1 : .45);
+        low += (bend-low)*ease(dt,13);
+        const side = striking ? stroke.side : passing;
         const waiting = game.stage === "serveWait" || game.stage === "toss";
-        serveWeight = game.server !== player ? 0 : waiting ? 1 :
-          live && game.rules.hits === 1 ? Math.max(0,(player.swing-.17)/.13) : 0;
-        tossProgress = game.toss?.progress ?? (waiting ? 0 : 1);
-        if (serveWeight || low > .001) inverseBody.copy(body.quaternion).invert();
-        for (const pose of sides) pose(phase,run,swing,reach);
+        const serving = waiting && game.server === player;
+        const over = game.stage === "pointOver" || game.stage === "gameOver";
+        const alert = live || waiting ? 1 : 0;
+        walk(dt,yaw,.18+.07*alert+.05*nearNet*alert+.05*low,serving ? -.12 : .05,low*Math.sign(side || 1));
+
+        // Pick the pose to move toward.
+        const stride = local(feet[0].x,feet[0].z,yaw)[1]-local(feet[1].x,feet[1].z,yaw)[1];
+        const contactHeight = clamp(meet,.4,1.1);
+        let pose, rate = 9;
+        if (serving) {
+          const progress = game.toss?.progress ?? 0, wind = Math.sin(Math.PI*progress), strike = progress**3;
+          pose = {
+            l:[serveHold.x-.09*wind,serveHold.y-.105-.27*progress,serveHold.z+.22*progress],
+            r:[serveContact.x-.251+.1*wind,serveContact.y-.09*(1-strike)-.16*wind,serveContact.z+.086+.27*(1-strike)+.18*wind],
+            turn:root.quaternion.clone().setFromAxisAngle(new V(0,0,1),-Math.PI/2-.58*wind),
+            yaw:-.3*(1-strike), pitch:-.2};
+          // The ball leaves this hand, so it has to be exactly there.
+          rate = sinceStage < .25 && !game.toss ? 16 : 60;
+        } else if (striking) {
+          const contact = sinceHit < .055;
+          pose = strokePose(contact ? "contact" : "follow",stroke.kind,stroke.side,stroke.height,stroke.fore);
+          rate = contact ? 55 : 15;
+        } else if (over && sinceStage > .3 && game.rallyWinner) {
+          const won = game.rallyWinner === player.side, pump = Math.abs(Math.sin(sinceStage*7))*Math.max(0,1-sinceStage/1.8);
+          pose = !won
+            ? {r:[.33,.8,-.12], tip:[.1,-.75,-.6], face:[1,0,0], l:[-.31,.8,-.08], yaw:.05, pitch:-.24}
+            : game.stage === "gameOver"
+            ? {r:[.42,1.78+.07*pump,-.12], tip:[.2,1,0], face:[0,0,-1], l:[-.42,1.8+.07*pump,-.12], yaw:0, pitch:.03}
+            : {r:[.32,.98,-.28], tip:[-.05,.75,-.6], face:[1,0,0], l:[-.27,1.38+.2*pump,-.32], yaw:-.16, pitch:-.02};
+          rate = 7;
+        } else {
+          // Paddle up and both hands in front, or arms pumping during a run.
+          const breathe = .008*Math.sin(time*2.6+player.index*2);
+          const swingArm = clamp(stride,-.7,.7)*run;
+          const r = [.25+.1*run,1.1+breathe-.06*run,-.42+.17*run], l = [-.1-.24*run,1.08+breathe-.04*run,-.43+.24*run];
+          pose = {r:[r[0],r[1]+Math.abs(swingArm)*.08,r[2]+swingArm*.42], l:[l[0],l[1]+Math.abs(swingArm)*.1,l[2]-swingArm*.5],
+            tip:[-.25+.2*run,.9,-.3-.4*run], face:[-.2,0,-1], yaw:-swingArm*.22, pitch:-.2-.1*run};
+          if (!alert) { pose.r = [.33,.95+breathe,-.3]; pose.tip = [0,.35,-.9]; pose.l = [-.3,.86+breathe,-.14]; pose.pitch = -.08; }
+          if (windup > .02) {
+            const kind = high ? "smash" : soft ? "dink" : "drive";
+            const back = strokePose("back",kind,passing,contactHeight,forehand || high), t = windup;
+            for (const key of ["r","l"]) pose[key] = pose[key].map((v,i) => v+(back[key][i]-v)*t);
+            pose.turn = aim(pose.tip,pose.face).slerp(aim(back.tip,back.face),t);
+            pose.yaw += (back.yaw-pose.yaw)*t;
+            pose.pitch += (back.pitch-pose.pitch)*t;
+            rate = 13;
+          }
+        }
+        moveTo(pose,jumped ? 1 : dt,rate);
+
+        // Hips sink when moving, waiting and bending, and dip between steps.
+        const lifted = Math.max(feet[0].lift,feet[1].lift);
+        const down = .045*alert*(1-.3*run)+.03*run+.035*nearNet*alert+.17*low+.045*land;
+        height += (.955-down-height)*ease(dt,18);
+        const drive = [(vx*f*Math.cos(facing)-vz*f*Math.sin(facing)), (vx*f*Math.sin(facing)+vz*f*Math.cos(facing))];
+        lean.roll += (clamp(-drive[0]*.035,-.16,.16)-lean.roll)*ease(dt,9);
+        body.position.set(0,height+lifted*.22+spring*.035,0);
+        body.rotation.set(lean.pitch-.2*low+clamp(drive[1]*.022,-.1,.08),lean.yaw,lean.roll);
+
+        // Eyes on the ball, within what a neck can do.
+        const [lx,lz] = local(ball.x,ball.z,yaw), away = Math.hypot(lx,lz);
+        const settled = over && sinceStage > .3 && game.rallyWinner, sad = settled && game.rallyWinner !== player.side;
+        const lookY = clamp(-Math.atan2(lx,Math.max(.25,-lz))-lean.yaw,-1,1);
+        const lookX = sad ? -.35 : settled ? .06 : clamp(Math.atan2(ball.y-height-.7,Math.max(.6,away)),-.55,.5);
+        const k = ease(dt,11);
+        gaze.y += ((settled ? 0 : lookY)-gaze.y)*k;
+        gaze.x += (lookX-gaze.x)*k;
+        head.rotation.set(clamp(gaze.x-body.rotation.x*.8,-.6,.7),gaze.y,-lean.roll*.6);
+
+        inverseBody.copy(body.quaternion).invert();
+        feet.forEach((foot,i) => {
+          const [x,z] = local(foot.x,foot.z,yaw);
+          arms[i].reach(new V(x,.108+foot.lift+spring*.03,z),foot.pitch,i ? right : left);
+        });
       },
       // Standing on the character screen, turned toward the camera.
       display(x, z, turn, time) {
-        show = 1; serveWeight = ready = low = shuffle = 0;
         root.position.set(x,0,z);
         root.rotation.y = Math.PI+turn;
-        body.position.y = .985+.004*Math.sin(time*2);
-        body.rotation.set(-.02,.1+.02*Math.sin(time*.9),0);
-        head.rotation.set(.02+.02*Math.sin(time*1.1),-.1+.1*Math.sin(time*.7),0);
-        for (const pose of sides) pose(0,0,0,0);
+        // Shift weight from one leg to the other, slowly.
+        const sway = Math.sin(time*.8);
+        body.position.set(.018*sway,.978+.004*Math.sin(time*2),0);
+        body.rotation.set(-.02,.1+.03*Math.sin(time*.6),-.02*sway);
+        head.rotation.set(.02+.03*Math.sin(time*1.1),-.1+.14*Math.sin(time*.7),.02*sway);
+        inverseBody.copy(body.quaternion).invert();
+        const breath = .006*Math.sin(time*2);
+        grip.turn.copy(aim([-.5,.82,-.3],[-.45,0,-.9]));
+        arms[0].reach(new V(-.14,.108,.03),0,new V(-.21*w,.99,.02));
+        arms[1].reach(new V(.145,.108,-.05),0,new V(.33*w,1.05+breath,-.2));
         px = pz = undefined;
       },
       dispose() {

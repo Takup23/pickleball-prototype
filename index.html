@@ -6277,6 +6277,9 @@ function Qu() {
     }
     const mine=i.who==="P" && !i.by;
     if(mine && (i.type==="serve" || i.type==="hit"))metrics.serve();
+    // Lets the players celebrate or hang their heads.
+    if(i.type==="point")jt.rallyWinner=i.winner;
+    if(i.type==="serveReady")jt.rallyWinner=null;
     if(i.type==="newGame")metrics.finish(false);
     if(i.type==="point" && i.gameOver)metrics.finish(true);
     (window.__pb.log.length < 400 &&
