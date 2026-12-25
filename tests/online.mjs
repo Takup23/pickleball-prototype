@@ -1,9 +1,9 @@
 // Drive matchmaking and the server-run match with in-memory clients.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { Queue, Match } from "../worker/match.mjs";
+import { Queue, Party, Match, partyCode } from "../worker/match.mjs";
 const require = createRequire(import.meta.url);
-const {RemoteGame, viewFrom, serverBase} = require("../js/net.js");
+const {RemoteGame, viewFrom, serverBase, newPartyCode, partyPattern, partyMode, partyLink} = require("../js/net.js");
 const sleep = ms => new Promise(r => setTimeout(r,ms));
 
 function fake() {
@@ -50,6 +50,78 @@ function queue(wait = 40) {
   q.join(a,{mode:"singles"});
   await q.join(b,{mode:"singles"});
   assert.deepEqual([a.log.at(-1),b.log.at(-1)],[{t:"cpu"},{t:"cpu"}]);
+}
+
+function party(mode, options) {
+  const rooms = [];
+  const p = new Party({mode, openRoom:async (m,looks) => {
+    rooms.push({mode:m,looks});
+    return looks.map((l,i) => l && {room:"r"+rooms.length,token:"t"+i});
+  }, ...options});
+  const enter = (char, key) => { const c = fake(); p.join(c,{look:{char},key}); return c; };
+  const ready = async (...clients) => { for (const c of clients) await p.receive(c,{t:"ready",ready:true}); };
+  return {p,rooms,enter,ready};
+}
+{ // Invitation codes: both ends agree on their shape, and the mode is part of it.
+  for (const mode of ["singles","doubles"]) {
+    const code = newPartyCode(mode);
+    assert.ok(partyCode.test(code) && partyPattern.test(code));
+    assert.equal(partyMode(code),mode);
+    assert.equal(partyLink("wss://pickleball.solovate.co",code),"https://pickleball.solovate.co/?room="+code);
+  }
+  assert.equal(String(partyCode),String(partyPattern));
+  assert.notEqual(newPartyCode("singles"),newPartyCode("singles"));
+}
+{ // Friends start only when both agree, and a third person cannot squeeze in.
+  const {p,rooms,enter,ready} = party("singles"), a = enter("ren");
+  await ready(a);
+  assert.equal(a.log.at(-1).members[0].ready,false);      // nobody to play with yet
+  const b = enter("mio"), late = enter("kai");
+  assert.deepEqual([late.log.at(-1),late.closed],[{t:"full"},true]);
+  assert.deepEqual(b.log.at(-1).members.map(m => [m.look.char,m.side,m.you]),[["ren","P",false],["mio","C",true]]);
+  await ready(a);
+  assert.equal(rooms.length,0);
+  await ready(b);
+  assert.deepEqual(rooms[0].looks.map(l => l.char),["ren","mio"]);
+  assert.deepEqual([a.log.at(-1),b.log.at(-1)],[{t:"match",room:"r1",token:"t0"},{t:"match",room:"r1",token:"t1"}]);
+  assert.ok(a.closed && b.closed);
+  // The same link works again for a rematch.
+  const again = [enter("ren"),enter("mio")];
+  await ready(...again);
+  assert.equal(rooms.length,2);
+}
+{ // In doubles two friends may share a side; CPUs take the other seats.
+  const {p,rooms,enter,ready} = party("doubles"), a = enter("ren"), b = enter("mio");
+  await ready(a);
+  await p.receive(b,{t:"team"});
+  assert.ok(a.log.at(-1).members.every(m => m.side === "P" && !m.ready));   // agree again
+  const c = enter("kai");
+  await p.receive(c,{t:"team"});                           // that side is full
+  assert.equal(c.log.at(-1).members[2].side,"C");
+  p.leave(c);
+  await ready(a,b);
+  assert.deepEqual(rooms[0].looks.map(l => l && l.char),["ren",null,"mio",null]);
+  const tickets = rooms[0].looks.map((l,i) => l && {look:l,token:"t"+i});
+  const match = new Match({mode:"doubles",tickets,seed:2});
+  const game = connect(match,"t0").game;
+  assert.deepEqual([game.P,...game.sides.P.slice(1),...game.sides.C].map(x => x.person),[true,true,false,false]);
+  assert.equal(game.sides.P[1].look.char,"mio");
+}
+{ // A phone that lost its connection takes its place back; forgotten tabs close.
+  const {p,enter} = party("singles",{limit:40}), a = enter("ren","k1"), b = enter("mio","k2");
+  const back = enter("hana","k1");
+  assert.ok(a.closed);
+  p.leave(a);                                              // the old socket closes late
+  assert.deepEqual(back.log.at(-1).members.map(m => [m.look.char,m.you]),[["hana",true],["mio",false]]);
+  p.receive(a,{t:"ready",ready:true});
+  await sleep(80);
+  assert.ok(b.closed && back.log.some(m => m.t === "expired"));
+  assert.equal(p.members.length,0);
+}
+{ // A failure to open the match tells everyone.
+  const {enter,ready} = party("singles",{openRoom:async () => { throw new Error("down"); }}), a = enter("ren"), b = enter("mio");
+  await ready(a,b);
+  assert.deepEqual([a.log.at(-1),b.log.at(-1)],[{t:"error"},{t:"error"}]);
 }
 
 const look = char => ({char});

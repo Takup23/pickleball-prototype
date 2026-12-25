@@ -41,6 +41,61 @@
     return {promise, cancel:() => finish({cancelled:true}), skip:() => finish({cpu:true, reason:"skipped"})};
   }
 
+  // Invitations. The first letter of the code is the mode, so that a link alone
+  // is enough to open the same waiting room, whoever gets there first.
+  const partyPattern = /^[sd][a-z2-9]{10}$/;
+  function newPartyCode(mode, random = n => crypto.getRandomValues(new Uint8Array(n))) {
+    const letters = "abcdefghijkmnpqrstuvwxyz23456789";     // 32, without l and o
+    return (mode === "doubles" ? "d" : "s")+[...random(10)].map(v => letters[v%32]).join("");
+  }
+  const partyMode = code => code[0] === "d" ? "doubles" : "singles";
+  const partyLink = (base, code) => base.replace(/^ws/,"http")+"/?room="+code;
+
+  // Waits in the room. Resolves to {socketUrl}, {cancelled:true} or {reason}.
+  // Sending the link means leaving the browser, which often drops the
+  // connection, so keep coming back until the player leaves.
+  function joinParty({base, code, look, onState = () => {}, onLink = () => {}, patience = 8000}) {
+    const key = Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2);
+    let finish, socket, retry, settled = false, entered = false, tries = 0;
+    const send = message => { if (socket?.readyState === 1) socket.send(JSON.stringify(message)); };
+    const promise = new Promise(resolve => finish = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(retry); clearTimeout(timer);
+      const last = socket;
+      socket = null;
+      try { last?.close(); } catch { /* never opened */ }
+      resolve(result);
+    });
+    const timer = setTimeout(() => { if (!entered) finish({reason:"offline"}); },patience);
+    function open() {
+      clearTimeout(retry);
+      let mine;
+      try { mine = socket = new WebSocket(base+"/api/party/"+code); } catch { return finish({reason:"offline"}); }
+      mine.onopen = () => { if (mine === socket) send({t:"join",look,key}); };
+      mine.onmessage = event => {
+        if (mine !== socket) return;
+        const m = JSON.parse(event.data);
+        if (m.t === "party") {
+          if (tries && entered) onLink(true);
+          entered = true; tries = 0;
+          onState(m);
+        } else if (m.t === "match") finish({socketUrl:base+"/api/room/"+m.room+"?token="+m.token});
+        else if (["full","expired","error"].includes(m.t)) finish({reason:m.t});
+      };
+      mine.onclose = () => {
+        if (settled || mine !== socket) return;
+        if (++tries === 1 && entered) onLink(false);
+        retry = setTimeout(open,Math.min(5000,500*tries));
+      };
+    }
+    if (base) open(); else finish({reason:"offline"});
+    return {promise, cancel:() => finish({cancelled:true}),
+      ready:ready => send({t:"ready",ready}), switchTeam:() => send({t:"team"}),
+      // Call when the page is visible again: do not sit out the retry delay.
+      resume() { if (!settled && socket && socket.readyState > 1) open(); }};
+  }
+
   // The local player is always P[0] on their own screen. Turning the court by
   // 180 degrees and swapping sides gives every seat that same view.
   function viewFrom(side, index) {
@@ -219,7 +274,7 @@
     });
   }
 
-  const api = {serverBase, findMatch, joinRoom, RemoteGame, viewFrom};
+  const api = {partyPattern, newPartyCode, partyMode, partyLink, joinParty, serverBase, findMatch, joinRoom, RemoteGame, viewFrom};
   root.PB = Object.assign(root.PB || {}, PB, api);
   if (typeof module === "object" && module.exports) module.exports = api;
 })(globalThis);

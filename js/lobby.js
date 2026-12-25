@@ -93,7 +93,16 @@
     };
     $("play-random").onclick = () => onStart("random");
     $("play-cpu").onclick = () => onStart("cpu");
+    $("play-friend").onclick = () => onStart("friend");
     $("lobby-rules").onclick = onRules;
+
+    function person(look, tag) {
+      const c = PB.character(look.char), card = make("div","person");
+      const photo = make("canvas"); photo.width = photo.height = 128;
+      onPhoto(look,photo,true);
+      card.append(photo,make("b","",c.name),make("small","",tag));
+      return card;
+    }
 
     let clock = 0;
     const api = {
@@ -119,18 +128,71 @@
       found(found,need) {
         $("matching-count").textContent = found+" / "+need+"人";
       },
+      // An invitation that has not been given up yet: the button leads back to it.
+      invited(code) {
+        const button = $("play-friend");
+        button.textContent = code ? "友達の部屋に入る" : "友達と対戦";
+        button.classList.toggle("primary",!!code);
+        $("play-random").classList.toggle("primary",!code);
+      },
+      // `room` is the handle from PB.joinParty plus share() and leave(), or null.
+      party(room, mode) {
+        $("party").hidden = !room;
+        $("lobby-panel").inert = !!room;
+        if (!room) return;
+        $("party-title").textContent = "友達と対戦（"+(mode === "doubles" ? "ダブルス" : "シングルス")+"）";
+        $("party-teams").replaceChildren();
+        $("party-status").textContent = "部屋につないでいます…";
+        $("party-link").hidden = true;
+        $("party-share").onclick = room.share;
+        $("party-ready").onclick = () => room.ready($("party-ready").getAttribute("aria-pressed") !== "true");
+        $("party-team").onclick = room.switchTeam;
+        $("party-change").onclick = room.cancel;
+        $("party-leave").onclick = room.leave;
+        for (const id of ["party-ready","party-team"]) $(id).disabled = true;
+        $("party-share").focus();
+      },
+      partyState({mode, members}) {
+        const me = members.find(m => m.you), size = mode === "doubles" ? 2 : 1;
+        const alone = members.length < 2, waiting = members.filter(m => !m.ready && !m.you).length;
+        const team = side => {
+          const box = make("div","team"), here = members.filter(m => m.side === side);
+          for (const m of here) box.append(person(m.look,(m.you ? "あなた" : "友達")+(m.ready ? " ✓OK" : "")));
+          for (let i = here.length; i < size; i++) {
+            const empty = make("div","person empty");
+            empty.append(make("i","","?"),make("b","",size === 2 && !alone ? "CPU" : "空席"));
+            box.append(empty);
+          }
+          return box;
+        };
+        const other = me.side === "P" ? "C" : "P";
+        $("party-teams").replaceChildren(team(me.side),make("strong","","VS"),team(other));
+        $("party-status").textContent = alone ? "招待リンクを友達に送ってください。"+(size === 2 ? "2〜4人で遊べます" : "")
+          : me.ready ? "ほかの人の準備を待っています（あと"+waiting+"人）"
+          : "全員が「準備OK」を押すと始まります"+(size === 2 && members.length < 4 ? "。空席にはCPUが入ります" : "");
+        const ready = $("party-ready");
+        ready.disabled = alone;
+        ready.setAttribute("aria-pressed",String(me.ready));
+        ready.textContent = me.ready ? "準備を取り消す" : "準備OK";
+        ready.classList.toggle("primary",!alone && !me.ready);
+        $("party-share").classList.toggle("primary",alone);
+        $("party-share").disabled = members.length >= size*2;
+        $("party-team").hidden = size === 1;
+        $("party-team").disabled = members.filter(m => m.side === other).length >= size;
+      },
+      partyNotice(text) { $("party-status").textContent = text; },
+      // Shown when neither sharing nor copying is possible.
+      partyLink(url) {
+        $("party-link").hidden = false;
+        $("party-link").value = url;
+        $("party-link").select();
+      },
       // Introduce everyone. Resolves when it closes, by itself or by a tap.
       versus(sides, seconds = 2.4) {
         const card = $("versus");
         card.replaceChildren(...["P","C"].flatMap((side,i) => {
           const team = make("div","team "+(i ? "away" : "home"));
-          for (const {look,tag} of sides[side]) {
-            const c = PB.character(look.char), person = make("div","person");
-            const photo = make("canvas"); photo.width = photo.height = 128;
-            onPhoto(look,photo,true);
-            person.append(photo,make("b","",c.name),make("small","",tag));
-            team.append(person);
-          }
+          for (const {look,tag} of sides[side]) team.append(person(look,tag));
           return i ? [make("strong","","VS"),team] : [team];
         }));
         card.hidden = false;
