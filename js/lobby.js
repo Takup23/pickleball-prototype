@@ -64,8 +64,8 @@
       $("char-skill-hint").textContent = skill.hint;
       $("char-stats").replaceChildren(...Object.entries(statNames).map(([stat,label]) => {
         const line = make("div"), bar = make("i"), fill = make("span");
-        // .85 to 1.15 spans the whole roster.
-        fill.style.width = Math.round((c.stats[stat]-.8)/.36*100)+"%";
+        // .84 to 1.26 spans the whole roster.
+        fill.style.width = Math.round((c.stats[stat]-.7)/.56*100)+"%";
         bar.append(fill);
         line.append(make("span","",label),bar);
         return line;

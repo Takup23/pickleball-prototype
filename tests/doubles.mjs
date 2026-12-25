@@ -145,7 +145,7 @@ for (const [id,skill] of Object.entries(skills)) {
 assert.equal(new Set(characters.map(c => c.id)).size,characters.length);
 for (const c of characters) {
   assert.ok(skills[c.skill]);
-  assert.ok(Math.abs(Object.values(c.stats).reduce((a,b) => a+b)-4) < .06,c.id+" is out of balance");
+  assert.ok(Math.abs(["speed","power","control","reach"].reduce((sum,k) => sum+c.stats[k],0)-4) < .06,c.id+" is out of balance");
   assert.deepEqual(cleanLook({char:c.id}).avatar,c.avatar);       // defaults are valid options
 }
 const custom = cleanLook({char:"mio",avatar:{hair:"curly",skin:"<script>",top:123,extra:1}});
@@ -154,4 +154,35 @@ assert.equal(custom.avatar.skin,character("mio").avatar.skin);
 assert.deepEqual(Object.keys(custom.avatar).sort(),Object.keys(options).sort());
 assert.equal(cleanLook("bad").char,characters[0].id);
 assert.notEqual(randomLook(() => 0,["nagi"]).char,"nagi");
+{ // Control tightens the aim of the CPU too, in singles as in doubles.
+  const miss = (doubles, control) => {
+    let total = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+      const stats = {speed:1,power:1,control,reach:1};
+      const g = new Game({level:"normal",doubles,seed,players:{C:doubles ? [{stats},{stats}] : [{stats}]}});
+      let shot = null;
+      g.doHit = (who,s) => { shot = s; };
+      g.stage = "live"; g.t = 5; g.lastHitTime = 0; g.claim = g.C;
+      Object.assign(g.rules,{lastHitter:"P",hits:4,bounces:1});
+      Object.assign(g.ball,{x:g.C.x,y:.8,z:g.C.z,vy:-1});
+      assert.ok(g.tryCpu(g.C));
+      total += Math.abs(shot.target.x) > court.halfW || shot.target.z < .3 || shot.forceNet ? 1 : 0;
+    }
+    return total;
+  };
+  for (const doubles of [false,true]) assert.ok(miss(doubles,.8) > miss(doubles,1.3),"CPU ignores control");
+}
+{ // The moon lob is awkward to return, once, and only for the next shot.
+  const g = new Game({seed:3,players:{P:[{stats:character("kai").stats,skill:skills.moonLob,human:true}]}});
+  g.stage = "live"; g.P.charge = 1;
+  Object.assign(g.rules,{lastHitter:"C",hits:4,bounces:1});
+  Object.assign(g.ball,{x:g.P.x,y:.9,z:g.P.z});
+  const plain = {target:{x:1,z:-4},speed:10,T:20,S:0,kind:"drive"};
+  g.doHit("P",plain);
+  assert.equal(g.pressure,skills.moonLob.pressure);
+  g.rules.bounces = 1;
+  g.doHit("C",{...plain,target:{x:1,z:4}});
+  assert.equal(g.pressure,1);
+}
+
 console.log("Doubles and characters passed");

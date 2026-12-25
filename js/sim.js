@@ -490,7 +490,7 @@ function Ti(i) {
     e = i();
   return Math.sqrt(-2 * Math.log(t)) * Math.cos(2 * Math.PI * e);
 }
-function mu({ level: i, rng: t, from: e, opp: n }) {
+function mu({ level: i, rng: t, from: e, opp: n, control = 1 }) {
   if (n.z < 3.1 && t() < ({easy:.08,normal:.32,hard:.58})[i]) {
     return {target:{x:n.x>0?-1.5:1.5,z:5.8},speed:13,T:0,S:0,kind:"lob"};
   }
@@ -516,11 +516,11 @@ function mu({ level: i, rng: t, from: e, opp: n }) {
     : i === "normal"
       ? (h = (t() - 0.5) * 4.4)
       : (h = (t() - 0.5) * 2.4),
-    (h += Ti(t) * s.sigma),
-    (a += Ti(t) * s.sigma * 0.8));
+    (h += Ti(t) * s.sigma / control),
+    (a += Ti(t) * s.sigma * 0.8 / control));
   let p = !1;
   return (
-    t() < s.errP &&
+    t() < s.errP / Math.sqrt(control) &&
       (t() < 0.5
         ? (h = (t() < 0.5 ? -1 : 1) * (xt.halfW + 0.5 + t() * 0.8))
         : (p = !0)),
@@ -553,7 +553,7 @@ function k0(i) {
 var Vn = (i, t, e) => Math.max(t, Math.min(e, i)),
   xu = 1.15,
   Vl = Math.PI / 180;
-function _u(i, { isServe: t, from: e, reach: n = 0, running = 0, height = 0, spread = 1, power = 1, rng: s }) {
+function _u(i, { isServe: t, from: e, reach: n = 0, running = 0, height = 0, spread = 1, power = 1, spin = 1, rng: s }) {
   let r = i.H || 800,
     a = Math.hypot(i.dx, i.dy),
     o = Vn(a / (0.5 * r), 0, 1),
@@ -565,7 +565,7 @@ function _u(i, { isServe: t, from: e, reach: n = 0, running = 0, height = 0, spr
     m = -(t ? 2.8 + 3.6 * h : 1 + 5.4 * h),
     g = t ? 10 + 8 * h : 5 + 15 * h,
     v = t ? 0 : (h - 0.45) * 90,
-    f = t ? 0 : -Vn(i.curv * 3, -1, 1) * 55,
+    f = t ? 0 : -Vn(i.curv * 3, -1, 1) * 55 * spin,
     d = t
       ? 0.1
       : 0.1 +
@@ -642,7 +642,7 @@ function doublesShot({level, rng, me, opponents, height, hits, stats}) {
   x += Ti(rng)*spread;
   depth += Ti(rng)*spread*.6;
   let forceNet = false;
-  if (rng() < base.errP) {
+  if (rng() < base.errP/Math.sqrt(stats.control)) {
     if (rng() < .5) x = (rng() < .5 ? -1 : 1)*(xt.halfW+.4+rng()*.6);
     else forceNet = true;
   }
@@ -758,6 +758,7 @@ class Game {
     this.lastHitTime = this.t;
     this.cpuVolley = false;
     this.claim = null;
+    this.pressure = 1;
     for (const actor of this.actors)
       Object.assign(actor, {swing:0, stroke:null, pending:null, planT:-1, plan:null});
     const server = this.server, receiver = this.receiver;
@@ -801,7 +802,7 @@ class Game {
   swipeShot(gesture, actor, options) {
     const f = forward(actor.side), {stats} = actor;
     return this.face(_u(gesture, {...options, from:{x:actor.x*f,z:actor.z*f},
-      spread:1/stats.control, power:options.isServe ? 1 : stats.power, rng:this.rng}), f);
+      spread:(options.isServe ? 1 : this.pressure)/stats.control, power:options.isServe ? 1 : stats.power, spin:stats.spin, rng:this.rng}), f);
   }
   face(shot, f) {
     return f === 1 ? shot : {...shot, target:{x:-shot.target.x, z:-shot.target.z}};
@@ -867,6 +868,7 @@ class Game {
     // Keep contact fixed through follow-through, even as the ball flies away.
     actor.stroke = {kind:shot.kind, side:Vn((this.ball.x-actor.x)*f,-.62,.72), height:this.ball.y};
     const flight = this.launch(side, shot);
+    this.pressure = special?.pressure ?? 1;
     actor.swing = .3;
     this.lastHitTime = this.t;
     this.claim = null;
@@ -987,10 +989,11 @@ class Game {
     let shot;
     if (this.doubles) {
       shot = this.face(doublesShot({level:this.level, rng:this.rng, me:seen(actor),
-        opponents:this.sides[other].map(seen), height:ball.y, hits:rules.hits, stats:actor.stats}),f);
+        opponents:this.sides[other].map(seen), height:ball.y, hits:rules.hits,
+        stats:{...actor.stats, control:actor.stats.control/this.pressure}}),f);
     } else {
       // The original singles CPU aims toward +z.
-      shot = mu({level:this.level, rng:this.rng,
+      shot = mu({level:this.level, rng:this.rng, control:actor.stats.control/this.pressure,
         from:{x:-actor.x*f,z:-actor.z*f}, opp:{x:-this.sides[other][0].x*f,z:-this.sides[other][0].z*f}});
       shot = {...this.face(shot,-f), speed:shot.speed*actor.stats.power};
     }
