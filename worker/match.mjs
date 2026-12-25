@@ -61,6 +61,89 @@ export class Queue {
   }
 }
 
+// "s" or "d" for the mode, then ten characters that nobody will guess.
+export const partyCode = /^[sd][a-z2-9]{10}$/;
+
+// The waiting room behind an invitation link. Anyone with the link may enter.
+// It starts once everybody present has agreed to the current line-up.
+export class Party {
+  // openRoom(mode, looks) as for Queue, except that a null look is a CPU seat.
+  constructor({mode, openRoom, limit = 20*60*1000}) {
+    this.mode = mode;
+    this.openRoom = openRoom;
+    this.limit = limit;
+    this.members = [];
+  }
+  get teamSize() { return seatsFor(this.mode)/2; }
+  team(side) { return this.members.filter(m => m.side === side); }
+  // `key` recognises a phone that comes back after its connection dropped.
+  join(client, {look, key} = {}) {
+    key = typeof key === "string" && key.length <= 40 ? key : null;
+    const old = key && this.members.find(m => m.key === key);
+    if (!old && this.members.length >= seatsFor(this.mode)) {
+      client.send({t:"full"});
+      return client.close();
+    }
+    const side = old ? old.side : this.team("P").length <= this.team("C").length ? "P" : "C";
+    const member = {client, key, side, look:cleanLook(look), ready:false};
+    if (old) {
+      clearTimeout(old.timer);
+      this.members[this.members.indexOf(old)] = member;
+      old.client.close();
+    } else this.members.push(member);
+    // Do not keep a forgotten tab, and the server behind it, running for ever.
+    member.timer = setTimeout(() => {
+      client.send({t:"expired"});
+      this.leave(client);
+      client.close();
+    },this.limit);
+    this.changed();
+  }
+  leave(client) {
+    const member = this.members.find(m => m.client === client);
+    if (!member) return;
+    clearTimeout(member.timer);
+    this.members = this.members.filter(m => m !== member);
+    this.changed();
+  }
+  receive(client, message) {
+    const member = this.members.find(m => m.client === client);
+    if (!member || !message) return;
+    if (message.t === "ready") {
+      member.ready = message.ready === true && this.members.length > 1;
+      if (this.members.length > 1 && this.members.every(m => m.ready)) return this.start();
+      this.announce();
+    } else if (message.t === "team") {
+      const other = member.side === "P" ? "C" : "P";
+      if (this.team(other).length >= this.teamSize) return;
+      member.side = other;
+      this.changed();
+    }
+  }
+  // A different line-up needs everyone's agreement again.
+  changed() {
+    for (const m of this.members) m.ready = false;
+    this.announce();
+  }
+  announce() {
+    for (const {client} of this.members) client.send({t:"party", mode:this.mode,
+      members:this.members.map(m => ({look:m.look, side:m.side, ready:m.ready, you:m.client === client}))});
+  }
+  async start() {
+    const members = this.members, used = {P:0,C:0};
+    this.members = [];
+    for (const m of members) { clearTimeout(m.timer); m.index = used[m.side]++; }
+    const seats = order[this.mode].map(([side,index]) => members.find(m => m.side === side && m.index === index));
+    try {
+      const tickets = await this.openRoom(this.mode, seats.map(m => m ? m.look : null));
+      seats.forEach((m,i) => m?.client.send({t:"match", ...tickets[i]}));
+    } catch {
+      for (const {client} of members) client.send({t:"error"});
+    }
+    for (const {client} of members) client.close();
+  }
+}
+
 const number = (value, lo, hi) => Number.isFinite(value) ? Math.max(lo,Math.min(hi,value)) : null;
 const round = value => Math.round(value*1000)/1000;
 
@@ -68,10 +151,11 @@ export class Match {
   static idleAfter = 30;     // seconds without input before a CPU plays on
   static joinWithin = 7;     // seconds to wait for everyone's connection
   static pointPause = 3.4;
+  // One ticket per seat in `order`; a missing one is a CPU.
   constructor({mode, tickets, seed = 1}) {
     const doubles = mode === "doubles", rng = sim.seededRandom(seed);
     this.mode = mode;
-    const taken = tickets.map(t => t.look.char);
+    const taken = tickets.filter(Boolean).map(t => t.look.char);
     const players = {P:[],C:[]};
     this.seats = order[mode].map(([side,index],i) => {
       const ticket = tickets[i];

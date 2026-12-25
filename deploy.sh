@@ -10,4 +10,5 @@ cp -R wrangler.jsonc worker js "$stage/"
 cd "$stage"
 command=${1:-deploy}
 [ $# -gt 0 ] && shift
-"${WRANGLER:-wrangler}" "$command" --config wrangler.jsonc "$@"
+# Unquoted on purpose: WRANGLER may be two words, such as "npx wrangler".
+${WRANGLER:-wrangler} "$command" --config wrangler.jsonc "$@"

@@ -244,7 +244,7 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
 .chip{padding:9px 11px;font-size:12px;min-height:36px}
 .chip[aria-pressed=true]{background:var(--lime);color:#102634;font-weight:700}
 #avatar-tools{display:flex;gap:8px;margin-top:8px}
-#lobby-foot{display:grid;grid-template-columns:auto 1fr auto;gap:8px;border-top:1px solid #ffffff26;padding-top:9px}
+#lobby-foot{display:grid;grid-template-columns:auto 1fr;gap:8px;border-top:1px solid #ffffff26;padding-top:9px}
 #mode{display:flex;background:#ffffff12;border-radius:12px;padding:3px}
 #mode button{border:0;background:none;font-weight:700;padding:10px 12px}
 #mode button[aria-pressed=true]{background:#ffffff2e;color:var(--lime)}
@@ -256,6 +256,25 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
 #matching p{margin:4px 0 14px;font-size:13px;color:#cfe6ee}
 #matching b{color:var(--lime);font-size:16px;margin:0 6px}
 #matching .share-buttons button{min-height:46px;font-weight:700}
+#party{position:absolute;right:var(--safe-r);bottom:max(10px,env(safe-area-inset-bottom));max-height:calc(100% - 20px);overflow:auto;width:min(56%,600px);padding:14px;text-align:center;background:#07283af7;border:1px solid var(--lime);border-radius:18px;pointer-events:auto;touch-action:pan-y}
+#party h2{margin:0;font-size:17px}
+#party-status{margin:8px 0 10px;font-size:13px;color:#cfe6ee;min-height:1.5em}
+#party-teams{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:8px;min-height:104px}
+#party-teams .team{display:flex;gap:8px;flex:1}
+#party-teams .team:first-child{justify-content:flex-end}
+#party-teams strong{font:italic 900 24px Arial;color:var(--lime)}
+#party .person{width:72px}
+#party .person canvas,#party .person i{width:54px;height:54px;border-width:2px}
+#party .person b{font-size:13px}
+#party .person small{font-size:11px;padding:2px 7px;white-space:nowrap}
+#party .person i{box-sizing:border-box;display:grid;place-items:center;border:2px dashed #ffffff70;border-radius:50%;font:700 20px Arial;color:#ffffffa0}
+#party .person.empty{opacity:.8;align-self:flex-start}
+#party-main,#party-more{display:flex;gap:8px}
+#party-main button{flex:1;min-height:46px;font-weight:700}
+#party-more{margin-top:8px}
+#party-more button{flex:1;min-height:40px;padding:6px;font-size:12.5px}
+#party button:disabled{opacity:.4;cursor:default}
+#party-link{box-sizing:border-box;width:100%;margin-bottom:10px;padding:10px;font-size:16px;border-radius:10px;border:1px solid #ffffff55;background:#ffffff14;color:white}
 #versus{position:fixed;inset:0;z-index:7;display:flex;align-items:center;justify-content:center;gap:clamp(10px,3vw,44px);background:linear-gradient(100deg,#0b4a63e8 46%,#8d341ee0 54%);cursor:pointer}
 #versus strong{font:italic 900 clamp(30px,7vw,72px) Arial;color:var(--lime);text-shadow:0 3px 16px #00121c}
 #versus .team{display:flex;gap:clamp(8px,2vw,26px);flex:1}
@@ -268,13 +287,13 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
 #board .dot{white-space:nowrap}
 .online #btn-level,.online #btn-volley,.online #btn-restart{display:none}
 @media(min-height:560px) and (min-aspect-ratio:1/1){#char-grid{grid-template-columns:repeat(3,1fr)}.char-card canvas{width:86px}}
-@media(max-width:900px){#char-detail{gap:2px 12px}.char-card small{font-size:9.5px}#lobby-panel{width:60%}#matching{width:60%}#mode button{padding:10px 9px}}
-@media(max-height:460px){#lobby-panel{padding:9px 11px;gap:6px}#char-detail{margin-top:6px}.char-card canvas{width:min(100%,50px)}#char-detail h2{font-size:16px}#char-stats div{margin:2px 0}}
+@media(max-width:900px){#char-detail{gap:2px 12px}.char-card small{font-size:9.5px}#lobby-panel{width:60%}#matching,#party{width:60%}#mode button{padding:10px 9px}}
+@media(max-height:460px){#lobby-panel{padding:9px 11px;gap:6px}#char-detail{margin-top:6px}.char-card canvas{width:min(100%,50px)}#char-detail h2{font-size:16px}#char-stats div{margin:2px 0}#lobby-foot{gap:5px;padding-top:5px}#lobby-foot>button{min-height:38px;padding:6px}#mode button{padding:6px 9px}#lobby-head button{padding:7px}#char-detail{margin-top:3px}#char-detail p{margin:1px 0}}
 @media(max-aspect-ratio:1/1){
- #lobby-panel,#matching{width:auto;left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right))}
- #lobby-panel{top:41dvh}
+ #lobby-panel,#matching,#party{width:auto;left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right))}
+ #lobby-panel{top:37dvh}
  #lobby-foot{grid-template-columns:1fr 1fr}
- #mode{grid-column:span 2}#mode button{flex:1}
+ #mode,#play-random{grid-column:span 2}#mode button{flex:1}
  #versus{flex-direction:column;background:linear-gradient(170deg,#0b4a63ee 48%,#8d341ee8 52%)}
  #versus .team{flex:none}
 }
@@ -304,12 +323,21 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
       <div id="mode" role="group" aria-label="試合形式"><button data-mode="singles">シングルス</button><button data-mode="doubles">ダブルス</button></div>
       <button id="play-random" class="primary">ランダムマッチ</button>
       <button id="play-cpu">CPUと練習</button>
+      <button id="play-friend">友達と対戦</button>
     </div>
   </div>
   <div id="matching" role="status" hidden>
     <h2>対戦相手を探しています</h2>
     <p><b id="matching-count"></b><span id="matching-time"></span><br>見つからないときはCPUが入ります</p>
     <div class="share-buttons"><button id="matching-skip" class="primary">CPUとすぐ始める</button><button id="matching-cancel">やめる</button></div>
+  </div>
+  <div id="party" role="group" aria-labelledby="party-title" hidden>
+    <h2 id="party-title"></h2>
+    <div id="party-teams"></div>
+    <p id="party-status" role="status"></p>
+    <input id="party-link" readonly hidden aria-label="招待リンク">
+    <div id="party-main"><button id="party-share">招待リンクを送る</button><button id="party-ready" aria-pressed="false">準備OK</button></div>
+    <div id="party-more"><button id="party-team">チームを移る</button><button id="party-change">キャラを変える</button><button id="party-leave">部屋を出る</button></div>
   </div>
 </div>
 <div id="versus" hidden></div>
@@ -6076,7 +6104,7 @@ if (location.protocol === "https:" && !jt.autoPlayer && !hi.has("qa") && !hi.has
 Tt("toast-next").onclick = () => {
   ir && ac("skipped");
   oc();
-  if (jt.online) startMatch("random");
+  if (jt.online) startMatch(jt.friends ? "friend" : "random");
   else jt.next();
 };
 Tt("btn-level").textContent = "難易度：" + Hn[jt.level].name;
@@ -6346,7 +6374,7 @@ function r_() {
 }
 // ---- Lobby, matchmaking and switching between matches ----
 const teamOf = side => jt.sides[side].map(actor => ({look:actor.look,
-  tag:actor===jt.P ? "あなた" : actor.person ? (side==="P"?"味方":"対戦相手") : "CPU"}));
+  tag:actor===jt.P ? "あなた" : actor.person ? (side==="P"?"味方":jt.friends?"友達":"対戦相手") : "CPU"}));
 function setNames(){
   const people=jt.sides.C.some(actor=>actor.person);
   wi.P=jt.doubles?"あなたのチーム":"あなた";
@@ -6397,6 +6425,58 @@ async function askForLandscape(){
   rotateGuide.showModal();
   await new Promise(resolve=>rotateGuide.addEventListener("close",resolve,{once:true}));
 }
+// The invitation being used, from this player's button or from a friend's link.
+let invitation=PB.partyPattern.test(hi.get("room")||"") ? hi.get("room") : null;
+const invitationText=()=>"友達の部屋に入れます（"+(PB.partyMode(invitation)==="doubles"?"ダブルス":"シングルス")+"）";
+function dropInvitation(){
+  invitation=null;
+  lobby.invited(null);
+  // Otherwise a reload would lead back into the room.
+  if(hi.has("room"))try{
+    const url=new URL(location);url.searchParams.delete("room");
+    history.replaceState(null,"",url);
+  }catch{}
+}
+async function shareInvitation(url){
+  const text="Pacific Open｜ピックルボール3Dで対戦しよう！";
+  if(navigator.share)try{await navigator.share({title:"Pacific Open",text,url});return}
+    catch(error){if(error.name==="AbortError")return}
+  try{await navigator.clipboard.writeText(url);lobby.partyNotice("招待リンクをコピーしました。友達に送ってください")}
+  catch{lobby.partyLink(url);lobby.partyNotice("下の招待リンクをコピーして、友達に送ってください")}
+}
+let party=null;
+document.addEventListener("visibilitychange",()=>{
+  // Never start while someone is away sending the link.
+  if(document.hidden)party?.ready(false);
+  else party?.resume();
+});
+async function meetFriends(){
+  const base=PB.serverBase(location);
+  const code=invitation ||= PB.newPartyCode(lobby.prefs.mode), mode=PB.partyMode(code);
+  lobby.invited(code);
+  party=PB.joinParty({base,code,look:lobby.look(),onState:lobby.partyState,
+    onLink:ok=>{if(!ok)lobby.partyNotice("接続が切れました。つなぎ直しています…")}});
+  let left=false;
+  const room=party;
+  lobby.party({...room,share:()=>shareInvitation(PB.partyLink(base,code)),leave:()=>{left=true;room.cancel()}},mode);
+  try{
+    const result=await room.promise;
+    if(left){dropInvitation();lobbyNotice("海辺の3Dピックルボール")}
+    else if(result.cancelled)lobbyNotice(invitationText());
+    if(result.reason)lobbyNotice({full:"この部屋は満員です",expired:"時間がたったため、部屋を閉じました",
+      error:"試合を始められませんでした。もう一度お試しください"}[result.reason]||"オンラインに接続できません");
+    // A full room, or one made without a connection, is not worth returning to.
+    if(result.reason==="full" || result.reason==="offline" && !hi.has("room"))dropInvitation();
+    return result;
+  }finally{party=null;lobby.party(null)}
+}
+async function joinOnline(socketUrl){
+  const game=await PB.joinRoom(socketUrl,{
+    onLink:ok=>sc(ok?"再接続しました":"通信が不安定です。再接続しています…"),
+    onLost:()=>{if(jt===game){openLobby();lobbyNotice("通信が切れたため、試合を終了しました")}},
+  });
+  return game;
+}
 let starting=false;
 async function startMatch(kind){
   if(starting)return;
@@ -6410,14 +6490,18 @@ async function startMatch(kind){
         onStatus:({found,need})=>lobby.found(found,need)});
       lobby.searching(search);
       const result=await search.promise;
-      if(result.socketUrl)game=await PB.joinRoom(result.socketUrl,{
-        onLink:ok=>sc(ok?"再接続しました":"通信が不安定です。再接続しています…"),
-        onLost:()=>{if(jt===game){openLobby();lobbyNotice("通信が切れたため、試合を終了しました")}},
-      });
+      if(result.socketUrl)game=await joinOnline(result.socketUrl);
       lobby.searching(null);
       if(result.cancelled)return;
       if(!game && result.reason!=="skipped")notice=result.reason==="nobody"
         ? "相手が見つからなかったので、CPUと対戦します" : "オンラインに接続できないので、CPUと対戦します";
+    }
+    if(kind==="friend"){
+      const result=await meetFriends();
+      if(!result.socketUrl)return;
+      game=await joinOnline(result.socketUrl);
+      if(!game){lobbyNotice("試合に接続できませんでした");return}
+      game.friends=true;
     }
     useGame(game || localGame());
     closeLobby();
@@ -6446,7 +6530,8 @@ function openLobby(){
     // Leave the seat at once so that a CPU can take over.
     useGame(localGame());
   }else metrics.finish(false);
-  oc();lobbyNotice("海辺の3Dピックルボール");
+  oc();lobbyNotice(invitation ? invitationText() : "海辺の3Dピックルボール");
+  lobby.invited(invitation);
   lobby.show();
 }
 function closeLobby(){
