@@ -110,7 +110,16 @@
     return cleanLook({char:pool[Math.floor(rng()*pool.length)].id});
   }
 
-  const api = {skills, options, characters, character, cleanLook, randomLook};
+  // An X user name, typed with or without "@" or pasted as a profile link.
+  // Returns the bare name, or null. It cannot tell whose account it is.
+  function cleanHandle(text) {
+    if (typeof text !== "string" || text.length > 200) return null;
+    const name = text.normalize("NFKC").trim()
+      .replace(/^(https?:\/\/)?(www\.|mobile\.)?(x|twitter)\.com\//i,"").replace(/^@/,"").replace(/[/?#].*$/,"");
+    return /^[A-Za-z0-9_]{1,15}$/.test(name) ? name : null;
+  }
+
+  const api = {skills, options, characters, character, cleanLook, randomLook, cleanHandle};
   root.PB = Object.assign(root.PB || {}, api);
   if (typeof module === "object" && module.exports) module.exports = api;
 })(globalThis);
