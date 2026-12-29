@@ -6472,7 +6472,7 @@ let party=null;
 document.addEventListener("visibilitychange",()=>{
   // Never start while someone is away sending the link.
   if(document.hidden)party?.ready(false);
-  else party?.resume();
+  else {party?.resume();jt.resume?.()}
 });
 async function meetFriends(){
   const base=PB.serverBase(location);

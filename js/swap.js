@@ -18,14 +18,16 @@
       // Nothing to offer once the room has closed, but keep what was received.
       button.hidden = !swap || !swap.open && !swap.people.length;
       if (!swap) return;
-      const {open, offered, people} = swap, met = people.length > 0;
+      const {open, linked, handle:offered, people} = swap, met = people.length > 0;
       button.textContent = met ? "Xを見る" : offered && open ? "X交換：待機中" : "X交換";
       button.classList.toggle("primary",met);
       $("swap-title").textContent = met ? "Xを交換しました" : "Xを交換";
       $("swap-status").textContent = met ? "本人のアカウントか、開いて確かめてください。"
         : !open ? "交換の受付は終わりました。"
+        : problem ? problem
+        : !linked ? (offered ? "通信が切れました。つなぎ直したら、もう一度相手を待ちます…" : "通信が切れました。つなぎ直しています…")
         : offered ? "相手も「交換する」を押すと、お互いのXが表示されます。"
-        : problem || "「交換する」を押した人どうしにだけ、Xを見せ合います。押さなければ何も伝わりません。";
+        : "「交換する」を押した人どうしにだけ、Xを見せ合います。押さなければ何も伝わりません。";
       $("swap-people").replaceChildren(...people.map(({actor,handle}) => {
         const link = document.createElement("a"), who = document.createElement("span"), name = document.createElement("span");
         link.href = "https://x.com/"+handle;

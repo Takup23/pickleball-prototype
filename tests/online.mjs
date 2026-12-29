@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { Queue, Party, Match, partyCode } from "../worker/match.mjs";
 const require = createRequire(import.meta.url);
-const {RemoteGame, viewFrom, serverBase, newPartyCode, partyPattern, partyMode, partyLink} = require("../js/net.js");
+const {joinRoom, RemoteGame, viewFrom, serverBase, newPartyCode, partyPattern, partyMode, partyLink} = require("../js/net.js");
 const {cleanHandle} = require("../js/roster.js");
 const sleep = ms => new Promise(r => setTimeout(r,ms));
 
@@ -251,11 +251,78 @@ for (const [side,index] of [["P",0],["P",1],["C",0],["C",1]]) {
   a.game.offerHandle("nagi_a");
   assert.deepEqual([seen(a),seen(b)],[["mio_b"],["nagi_a"]]);
   assert.equal(a.game.swap.people[0].actor,a.game.C);
+  // b leaves, but a may have been in the background: it can still collect.
+  match.receive(b.seat,{t:"bye"});
   match.disconnect(b.seat,b.c);
+  match.tick(1/30);
+  const back = fake();
+  match.connect("a",back);
+  assert.deepEqual(back.log.map(m => m.t),["hello","s","swap"]);
+  assert.deepEqual(back.log[2].people,[{seat:1,x:"mio_b"}]);
+  match.receive(a.seat,{t:"bye"});
   match.tick(1/30);
   assert.ok(match.done && match.seats.every(s => s.handle === null));
   assert.deepEqual(seen(a),["mio_b"]);
 
+  { // Nothing swapped yet: a dropped phone is waited for, a person who left is not.
+    const {match,all:[a,b]} = finished(true);
+    a.game.offerHandle("nagi_a");
+    match.disconnect(a.seat,a.c);
+    b.game.offerHandle("mio_b");
+    match.tick(1/30);
+    assert.ok(!match.done && !b.c.log.length);             // never one-sided
+    match.receive(b.seat,{t:"bye"});
+    match.tick(1/30);
+    assert.ok(match.done);
+  }
+  { // The browser side reconnects by itself, repeats the offer and shows no second result.
+    const {match,all:[,b]} = finished(true);
+    const real = globalThis.WebSocket, sockets = [];
+    let reachable = true;
+    globalThis.WebSocket = class {
+      constructor() {
+        this.readyState = 0; sockets.push(this);
+        queueMicrotask(() => {
+          if (!reachable) return this.drop(1006);
+          this.readyState = 1;
+          this.end = {send:m => queueMicrotask(() => this.onmessage({data:JSON.stringify(m)})), close:() => this.drop(1000)};
+          this.seat = match.connect("a",this.end);
+        });
+      }
+      send(text) { match.receive(this.seat,JSON.parse(text)); }
+      close() { this.drop(1000); }
+      drop(code) {
+        if (this.readyState === 3) return;
+        this.readyState = 3;
+        if (this.seat) match.disconnect(this.seat,this.end);
+        this.onclose({code});
+      }
+    };
+    try {
+      const game = await joinRoom("ws://test");
+      assert.equal(game.buffer.length,1);
+      game.offerHandle("nagi_a");
+      reachable = false;
+      sockets.at(-1).drop(1006);
+      assert.equal(game.swap.linked,false);
+      b.game.offerHandle("mio_b");
+      assert.equal(b.c.log.length,0);
+      reachable = true;
+      await sleep(900);
+      assert.ok(game.swap.linked && game.swap.open);
+      assert.deepEqual(game.swap.people.map(p => p.handle),["mio_b"]);
+      assert.deepEqual(b.c.log.at(-1).people,[{seat:0,x:"nagi_a"}]);
+      game.resume();                                       // back from another app
+      await sleep(10);
+      assert.ok(game.swap.linked && match.seats[0].client);
+      assert.equal(game.buffer.length,1);
+      const count = sockets.length;
+      match.finish();
+      sockets.at(-1).drop(1000);                           // the room closed
+      await sleep(800);
+      assert.ok(!game.swap.open && sockets.length === count);
+    } finally { globalThis.WebSocket = real; }
+  }
   // In doubles a third friend who did not press sees nothing and is not named.
   const four = finished(true,"doubles",["a","b","c",null]), [p,q,r] = four.all;
   p.game.offerHandle("pp"); q.game.offerHandle("qq");

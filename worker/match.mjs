@@ -166,7 +166,7 @@ export class Match {
       if (!ticket) taken.push(look.char);
       const {stats,skill} = character(look.char);
       players[side][index] = {look, stats, skill:roster.skills[skill], human:false};
-      return {side, index, look, token:ticket?.token, client:null, idle:0, handle:null};
+      return {side, index, look, token:ticket?.token, client:null, idle:0, handle:null, met:new Map(), left:false};
     });
     this.game = new Game({doubles, players, level:"normal", volleyMode:1, seed,
       firstServer:rng()<.5?"P":"C", serveClock:12});
@@ -189,7 +189,11 @@ export class Match {
     seat.actor.manualInput ??= false;
     client.send({t:"hello", mode:this.mode, swap:this.friends, side:seat.side, index:seat.index,
       seats:this.seats.map(({side,index,look,token}) => ({side,index,look,cpu:!token}))});
-    if (this.final) client.send(this.final);
+    if (this.final) {
+      client.send(this.final);
+      // A phone in the background may have missed the swap it agreed to.
+      this.tellMet(seat);
+    }
     return seat;
   }
   disconnect(seat, client) {
@@ -204,7 +208,9 @@ export class Match {
   receive(seat, message) {
     const {game} = this, {actor} = seat;
     if (!message || typeof message !== "object") return;
-    if (this.final) {
+    // Leaving on purpose, unlike a dropped connection, is for good.
+    if (message.t === "bye") { seat.left = true; seat.handle = null; }
+    else if (this.final) {
       if (message.t === "swap") this.swap(seat, cleanHandle(message.x));
     } else if (message.t === "mode") actor.manualInput = message.manual === true;
     else if (message.t === "stick") {
@@ -222,17 +228,26 @@ export class Match {
   }
   // Only people who offer their own X account see the others' who did the same.
   // Offers are kept in memory, never in storage, and nobody is told of an
-  // unanswered one. A null handle takes the offer back.
+  // unanswered one. A null handle takes the offer back. A dropped connection
+  // also ends the offer; the client repeats it when it is back.
   swap(seat, handle) {
     seat.handle = handle;
-    const offers = this.seats.filter(s => s.handle && s.client);
-    for (const {client} of handle ? offers : [])
-      client.send({t:"swap", people:offers.filter(s => s.client !== client)
-        .map(s => ({seat:this.seats.indexOf(s), x:s.handle}))});
+    if (!handle) return;
+    for (const other of this.seats) {
+      if (other === seat || !other.handle || !other.client) continue;
+      seat.met.set(this.seats.indexOf(other),other.handle);
+      other.met.set(this.seats.indexOf(seat),handle);
+      this.tellMet(other);
+    }
+    this.tellMet(seat);
   }
+  tellMet({client, met}) {
+    if (met.size) client.send({t:"swap", people:[...met].map(([seat,x]) => ({seat,x}))});
+  }
+  get staying() { return this.seats.filter(s => s.token && !s.left).length; }
   finish() {
     this.done = true;
-    for (const seat of this.seats) seat.handle = null;
+    for (const seat of this.seats) { seat.handle = null; seat.met.clear(); }
   }
   wake(seat) {
     seat.idle = 0;
@@ -243,7 +258,10 @@ export class Match {
     if (this.done) return;
     this.clock += dt;
     if (this.final) {
-      if (this.people < 2 || this.clock > this.closeAt) this.finish();
+      // Wait for dropped connections, and after a swap for anyone who may not
+      // have received it, even if the other person has left.
+      const needed = this.seats.some(s => s.met.size) ? 1 : 2;
+      if (this.staying < needed || this.clock > this.closeAt) this.finish();
       return;
     }
     if (this.people) this.emptySince = this.clock;
@@ -269,7 +287,7 @@ export class Match {
     if (state.e.some(e => e.type === "point")) this.pauseUntil = this.clock+Match.pointPause;
     for (const seat of this.seats) seat.client?.send(state);
     if (game.stage !== "gameOver") return;
-    if (this.friends && this.people > 1) {
+    if (this.friends && this.people && this.staying > 1) {
       this.final = state;
       this.closeAt = this.clock+Match.swapFor;
     } else this.done = true;

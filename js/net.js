@@ -127,7 +127,7 @@
       this.sentMode = null;
       this.ended = false;
       // Swapping X accounts after a match with friends; null when not offered.
-      this.swap = hello.swap ? {open:true, offered:false, people:[]} : null;
+      this.swap = hello.swap ? {open:true, linked:true, handle:null, people:[]} : null;
       this.onSwap = () => {};
       this.events = [];
     }
@@ -145,7 +145,7 @@
     // Offer our own X account, or take the offer back with null.
     offerHandle(handle) {
       if (!this.swap?.open) return;
-      this.swap.offered = !!handle;
+      this.swap.handle = handle;
       this.send({t:"swap", x:handle});
       this.onSwap();
     }
@@ -158,6 +158,13 @@
         if (!actor || !handle) continue;
         this.swap.people = [...this.swap.people.filter(p => p.actor !== actor), {actor,handle}];
       }
+      this.onSwap();
+    }
+    // The server forgets an offer when the connection drops, so repeat ours.
+    linkSwap(linked) {
+      if (!this.swap?.open) return;
+      this.swap.linked = linked;
+      if (linked && this.swap.handle) this.send({t:"swap", x:this.swap.handle});
       this.onSwap();
     }
     endSwap() {
@@ -265,36 +272,64 @@
 
   // Opens the room and resolves to a RemoteGame, or null if it cannot be reached.
   // A dropped connection is retried while the match lasts; `onLost` fires once.
+  // After a match with friends it is retried quietly while they may swap.
+  const swapFor = 125000;    // a little longer than Match.swapFor
   function joinRoom(url, {onLost = () => {}, onLink = () => {}} = {}) {
     return new Promise(resolve => {
-      let socket, game = null, closed = false, tries = 0;
+      let socket, retry, game = null, closed = false, tries = 0, swapUntil = 0;
       const send = message => { if (socket.readyState === 1) socket.send(JSON.stringify(message)); };
       const timer = setTimeout(() => { if (!game) { closed = true; socket.close(); resolve(null); } }, 6000);
       function open() {
+        clearTimeout(retry);
         const mine = socket = new WebSocket(url);
         socket.onmessage = event => {
+          if (mine !== socket || closed && !swapUntil) return;
           const m = JSON.parse(event.data);
           if (m.t === "hello") {
-            if (game) { game.sentMode = null; if (tries) onLink(true); }
+            if (swapUntil) game.linkSwap(true);
+            else if (game) { game.sentMode = null; if (tries) onLink(true); }
             else {
               game = new RemoteGame(m,{send});
-              game.leave = () => { closed = true; socket.close(); };
+              game.leave = () => {
+                closed = true; swapUntil = 0;
+                clearTimeout(retry);
+                send({t:"bye"});
+                socket.close();
+                game.endSwap();
+              };
+              // Call when the page is visible again. A socket that slept in the
+              // background can look open and be dead, so take a new one.
+              game.resume = () => {
+                if (!swapUntil || !game.swap?.open || socket.readyState === 0) return;
+                const old = socket;
+                open();
+                old.close();
+              };
               clearTimeout(timer);
               resolve(game);
             }
             tries = 0;
           } else if (m.t === "s") {
+            if (swapUntil) return;         // the result is already on screen
             game?.receive(m);
-            if (m.stage === "gameOver") closed = true;
+            if (m.stage !== "gameOver") return;
+            if (game?.swap) swapUntil = Date.now()+swapFor;
+            else closed = true;
           } else if (m.t === "swap") game?.receiveSwap(m);
         };
-        socket.onclose = () => {
-          if (closed && mine === socket) game?.endSwap();
+        socket.onclose = event => {
           if (closed || mine !== socket) return;
+          if (swapUntil) {
+            // 1000 is the server closing the room, not a lost connection.
+            if (event.code === 1000 || Date.now() > swapUntil) { closed = true; return game.endSwap(); }
+            game.linkSwap(false);
+            retry = setTimeout(open,Math.min(5000,700*++tries));
+            return;
+          }
           if (!game) { closed = true; clearTimeout(timer); return resolve(null); }
           if (++tries > 4) { closed = true; return onLost(); }
           onLink(false);
-          setTimeout(() => { if (!closed) open(); }, 700*tries);
+          retry = setTimeout(() => { if (!closed) open(); }, 700*tries);
         };
       }
       open();
