@@ -33,10 +33,10 @@ function upgrade(attach) {
 export class Matchmaker extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.openRoom = async (mode, looks) => {
+    this.openRoom = async (mode, looks, friends = false) => {
       const id = env.ROOMS.newUniqueId();
       const tickets = looks.map(look => look && {look, token:crypto.randomUUID()});
-      await env.ROOMS.get(id).open({mode, tickets});
+      await env.ROOMS.get(id).open({mode, tickets, friends});
       return tickets.map(ticket => ticket && {room:id.toString(), token:ticket.token});
     };
     this.queue = new Queue({wait:Number(env.QUEUE_WAIT_MS) || undefined, openRoom:this.openRoom});

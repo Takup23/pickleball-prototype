@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { Queue, Party, Match, partyCode } from "../worker/match.mjs";
 const require = createRequire(import.meta.url);
 const {RemoteGame, viewFrom, serverBase, newPartyCode, partyPattern, partyMode, partyLink} = require("../js/net.js");
+const {cleanHandle} = require("../js/roster.js");
 const sleep = ms => new Promise(r => setTimeout(r,ms));
 
 function fake() {
@@ -54,7 +55,8 @@ function queue(wait = 40) {
 
 function party(mode, options) {
   const rooms = [];
-  const p = new Party({mode, openRoom:async (m,looks) => {
+  const p = new Party({mode, openRoom:async (m,looks,friends) => {
+    assert.equal(friends,true);
     rooms.push({mode:m,looks});
     return looks.map((l,i) => l && {room:"r"+rooms.length,token:"t"+i});
   }, ...options});
@@ -218,6 +220,49 @@ for (const [side,index] of [["P",0],["P",1],["C",0],["C",1]]) {
   match.disconnect(b.seat,again);
   for (let i = 0; i < 330; i++) match.tick(1/30);
   assert.ok(match.done);
+}
+{ // Friends may swap X accounts after the match; only offers on both sides are shown.
+  assert.deepEqual(["@Nagi_01"," https://x.com/nagi?s=21 ","＠nagi","twitter.com/nagi/status/1"].map(cleanHandle),["Nagi_01","nagi","nagi","nagi"]);
+  for (const bad of ["","@","なぎ","a".repeat(16),"a b","javascript:x","https://evil.com/nagi",null,{},7]) assert.equal(cleanHandle(bad),null);
+
+  const finished = (friends, mode = "singles", names = ["a","b"]) => {
+    const match = new Match({mode,tickets:names.map(n => n && ticket(n,"ren")),friends,seed:4});
+    const all = names.filter(Boolean).map(n => connect(match,n));
+    match.receive(all[0].seat,{t:"swap",x:"early"});       // not before the end
+    assert.equal(all[0].seat.handle,null);
+    match.game.autoPlayer = true;
+    for (let i = 0; i < 30*3000 && !match.done && !match.final; i++) match.tick(1/30);
+    for (const p of all) { assert.equal(p.c.log.at(-1).stage,"gameOver"); p.c.log.length = 0; }
+    const hear = () => { for (const p of all) for (const m of p.c.log.splice(0)) { assert.equal(m.t,"swap"); p.game.receiveSwap(m); } };
+    const seen = p => { hear(); return p.game.swap.people.map(x => x.handle); };
+    return {match,all,seen};
+  };
+  const random = finished(false);
+  assert.ok(random.match.done && !random.all[0].game.swap);
+
+  const {match,all:[a,b],seen} = finished(true);
+  assert.equal(match.done,false);
+  a.game.offerHandle("nagi_a");
+  assert.equal(b.c.log.length,0);                          // b is not told
+  assert.deepEqual(seen(a),[]);
+  a.game.offerHandle(null);
+  b.game.offerHandle("mio_b");
+  assert.deepEqual([seen(a),seen(b)],[[],[]]);             // a took it back
+  a.game.offerHandle("nagi_a");
+  assert.deepEqual([seen(a),seen(b)],[["mio_b"],["nagi_a"]]);
+  assert.equal(a.game.swap.people[0].actor,a.game.C);
+  match.disconnect(b.seat,b.c);
+  match.tick(1/30);
+  assert.ok(match.done && match.seats.every(s => s.handle === null));
+  assert.deepEqual(seen(a),["mio_b"]);
+
+  // In doubles a third friend who did not press sees nothing and is not named.
+  const four = finished(true,"doubles",["a","b","c",null]), [p,q,r] = four.all;
+  p.game.offerHandle("pp"); q.game.offerHandle("qq");
+  assert.equal(r.c.log.length,0);
+  assert.deepEqual([four.seen(p),four.seen(q),four.seen(r)],[["qq"],["pp"],[]]);
+  for (let i = 0; i < 30*(Match.swapFor+1); i++) four.match.tick(1/30);
+  assert.ok(four.match.done && four.match.seats.every(s => s.handle === null));
 }
 {
   const at = url => serverBase(new URL(url));

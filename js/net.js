@@ -126,6 +126,9 @@
       this.sentAt = 0;
       this.sentMode = null;
       this.ended = false;
+      // Swapping X accounts after a match with friends; null when not offered.
+      this.swap = hello.swap ? {open:true, offered:false, people:[]} : null;
+      this.onSwap = () => {};
       this.events = [];
     }
     receive(state) {
@@ -138,6 +141,29 @@
         const old = this.buffer.shift();
         this.buffer[0].e = [...old.e, ...this.buffer[0].e];
       }
+    }
+    // Offer our own X account, or take the offer back with null.
+    offerHandle(handle) {
+      if (!this.swap?.open) return;
+      this.swap.offered = !!handle;
+      this.send({t:"swap", x:handle});
+      this.onSwap();
+    }
+    // Links are built from these names, so check them again. Someone who has
+    // left stays on the list: both had already agreed.
+    receiveSwap({people}) {
+      if (!this.swap) return;
+      for (const {seat,x} of people) {
+        const actor = this.seats[seat], handle = PB.cleanHandle(x);
+        if (!actor || !handle) continue;
+        this.swap.people = [...this.swap.people.filter(p => p.actor !== actor), {actor,handle}];
+      }
+      this.onSwap();
+    }
+    endSwap() {
+      if (!this.swap?.open) return;
+      this.swap.open = false;
+      this.onSwap();
     }
     playerSwipe(gesture) {
       if (-gesture.dy < 10) return false;
@@ -260,9 +286,10 @@
           } else if (m.t === "s") {
             game?.receive(m);
             if (m.stage === "gameOver") closed = true;
-          }
+          } else if (m.t === "swap") game?.receiveSwap(m);
         };
         socket.onclose = () => {
+          if (closed && mine === socket) game?.endSwap();
           if (closed || mine !== socket) return;
           if (!game) { closed = true; clearTimeout(timer); return resolve(null); }
           if (++tries > 4) { closed = true; return onLost(); }

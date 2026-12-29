@@ -2,7 +2,7 @@
 // tests can drive them directly. worker/index.mjs supplies sockets and timers.
 import sim from "../js/sim.js";
 import roster from "../js/roster.js";
-const {Game} = sim, {character, cleanLook, randomLook} = roster;
+const {Game} = sim, {character, cleanLook, randomLook, cleanHandle} = roster;
 
 export const seatsFor = mode => mode === "doubles" ? 4 : 2;
 // Two people in a doubles match face each other, each with a CPU partner.
@@ -67,7 +67,8 @@ export const partyCode = /^[sd][a-z2-9]{10}$/;
 // The waiting room behind an invitation link. Anyone with the link may enter.
 // It starts once everybody present has agreed to the current line-up.
 export class Party {
-  // openRoom(mode, looks) as for Queue, except that a null look is a CPU seat.
+  // openRoom(mode, looks, friends) as for Queue, except that a null look is a
+  // CPU seat and `friends` is true: only these matches may swap X accounts.
   constructor({mode, openRoom, limit = 20*60*1000}) {
     this.mode = mode;
     this.openRoom = openRoom;
@@ -135,7 +136,7 @@ export class Party {
     for (const m of members) { clearTimeout(m.timer); m.index = used[m.side]++; }
     const seats = order[this.mode].map(([side,index]) => members.find(m => m.side === side && m.index === index));
     try {
-      const tickets = await this.openRoom(this.mode, seats.map(m => m ? m.look : null));
+      const tickets = await this.openRoom(this.mode, seats.map(m => m ? m.look : null), true);
       seats.forEach((m,i) => m?.client.send({t:"match", ...tickets[i]}));
     } catch {
       for (const {client} of members) client.send({t:"error"});
@@ -151,10 +152,12 @@ export class Match {
   static idleAfter = 30;     // seconds without input before a CPU plays on
   static joinWithin = 7;     // seconds to wait for everyone's connection
   static pointPause = 3.4;
+  static swapFor = 120;      // seconds friends may swap X accounts afterwards
   // One ticket per seat in `order`; a missing one is a CPU.
-  constructor({mode, tickets, seed = 1}) {
+  constructor({mode, tickets, friends = false, seed = 1}) {
     const doubles = mode === "doubles", rng = sim.seededRandom(seed);
     this.mode = mode;
+    this.friends = friends;
     const taken = tickets.filter(Boolean).map(t => t.look.char);
     const players = {P:[],C:[]};
     this.seats = order[mode].map(([side,index],i) => {
@@ -163,13 +166,14 @@ export class Match {
       if (!ticket) taken.push(look.char);
       const {stats,skill} = character(look.char);
       players[side][index] = {look, stats, skill:roster.skills[skill], human:false};
-      return {side, index, look, token:ticket?.token, client:null, idle:0};
+      return {side, index, look, token:ticket?.token, client:null, idle:0, handle:null};
     });
     this.game = new Game({doubles, players, level:"normal", volleyMode:1, seed,
       firstServer:rng()<.5?"P":"C", serveClock:12});
     for (const seat of this.seats) seat.actor = this.game.sides[seat.side][seat.index];
     this.started = false;
-    this.done = false;
+    this.done = false;    // the room can close
+    this.final = null;    // the last snapshot, while friends may still swap
     this.clock = 0;       // seconds since the room opened
     this.pauseUntil = 0;
     this.emptySince = 0;
@@ -183,13 +187,15 @@ export class Match {
     seat.actor.human = true;
     // Until the client says otherwise, move the player automatically.
     seat.actor.manualInput ??= false;
-    client.send({t:"hello", mode:this.mode, side:seat.side, index:seat.index,
+    client.send({t:"hello", mode:this.mode, swap:this.friends, side:seat.side, index:seat.index,
       seats:this.seats.map(({side,index,look,token}) => ({side,index,look,cpu:!token}))});
+    if (this.final) client.send(this.final);
     return seat;
   }
   disconnect(seat, client) {
     if (seat.client !== client) return;
     seat.client = null;
+    seat.handle = null;
     this.release(seat);
   }
   release(seat) {
@@ -198,7 +204,9 @@ export class Match {
   receive(seat, message) {
     const {game} = this, {actor} = seat;
     if (!message || typeof message !== "object") return;
-    if (message.t === "mode") actor.manualInput = message.manual === true;
+    if (this.final) {
+      if (message.t === "swap") this.swap(seat, cleanHandle(message.x));
+    } else if (message.t === "mode") actor.manualInput = message.manual === true;
     else if (message.t === "stick") {
       const x = number(message.x,-1,1), z = number(message.z,-1,1);
       if (x === null || z === null) return;
@@ -212,6 +220,20 @@ export class Match {
       if (this.started) game.playerSwipe(gesture,actor);
     }
   }
+  // Only people who offer their own X account see the others' who did the same.
+  // Offers are kept in memory, never in storage, and nobody is told of an
+  // unanswered one. A null handle takes the offer back.
+  swap(seat, handle) {
+    seat.handle = handle;
+    const offers = this.seats.filter(s => s.handle && s.client);
+    for (const {client} of handle ? offers : [])
+      client.send({t:"swap", people:offers.filter(s => s.client !== client)
+        .map(s => ({seat:this.seats.indexOf(s), x:s.handle}))});
+  }
+  finish() {
+    this.done = true;
+    for (const seat of this.seats) seat.handle = null;
+  }
   wake(seat) {
     seat.idle = 0;
     seat.actor.human = true;
@@ -220,6 +242,10 @@ export class Match {
   tick(dt) {
     if (this.done) return;
     this.clock += dt;
+    if (this.final) {
+      if (this.people < 2 || this.clock > this.closeAt) this.finish();
+      return;
+    }
     if (this.people) this.emptySince = this.clock;
     else if (this.clock-this.emptySince > 10) { this.done = true; return; }
     if (!this.started) {
@@ -242,7 +268,11 @@ export class Match {
     const state = this.snapshot();
     if (state.e.some(e => e.type === "point")) this.pauseUntil = this.clock+Match.pointPause;
     for (const seat of this.seats) seat.client?.send(state);
-    if (game.stage === "gameOver") this.done = true;
+    if (game.stage !== "gameOver") return;
+    if (this.friends && this.people > 1) {
+      this.final = state;
+      this.closeAt = this.clock+Match.swapFor;
+    } else this.done = true;
   }
   snapshot() {
     const g = this.game, {ball:b, rules:r} = g;
