@@ -104,8 +104,15 @@
     return {f, side:flip, index:(s,i) => s === side ? i^index : i};
   }
 
+  // The server judges a swipe when it arrives, so a ball drawn late cannot be
+  // hit. While the ball is coming to this player it is therefore drawn ahead, at
+  // the moment on the server when a swipe made now will arrive. The flight is
+  // known until someone hits it. This player's own steps and strokes are shown at
+  // once as well; the server still decides, and its answer is blended in.
+  // Everything else is drawn `delay` late, which hides uneven packets.
   class RemoteGame extends Game {
     static delay = .1;
+    static furthest = .4;      // seconds the ball may be drawn ahead
     constructor(hello, {send, now = () => performance.now()/1000}) {
       const view = viewFrom(hello.side, hello.index), players = {P:[],C:[]};
       for (const seat of hello.seats) {
@@ -126,6 +133,18 @@
       this.sentAt = 0;
       this.sentMode = null;
       this.ended = false;
+      this.history = [];       // received states of the last second
+      this.shift = -RemoteGame.delay;
+      this.trips = [];         // recent round trips in seconds
+      this.trip = this.quickest = .1;
+      this.ahead = .12;
+      this.pingAt = -1;
+      this.trail = [];         // where we showed ourselves, by arrival time
+      this.strike = null;      // our stroke, until the server confirms it
+      this.guessed = {hit:false, bounces:0};   // events shown before the server's
+      this.bounced = {h:null, n:0};
+      this.error = {x:0,y:0,z:0};
+      this.guessing = false;   // is the ball drawn past what we were told?
       // Swapping X accounts after a match with friends; null when not offered.
       this.swap = hello.swap ? {open:true, linked:true, handle:null, people:[]} : null;
       this.onSwap = () => {};
@@ -136,6 +155,9 @@
       // Follow the fastest packets, drifting slowly in case the clocks differ.
       this.offset = this.offset === null ? lag : Math.max(this.offset-.0005, lag);
       this.buffer.push(state);
+      this.history.push(state);
+      while (this.history[0].T < state.T-1) this.history.shift();
+      this.reconcile(state);
       // A hidden tab stops drawing. Drop old frames but never their events.
       if (this.buffer.length > 90) {
         const old = this.buffer.shift();
@@ -176,53 +198,190 @@
       if (-gesture.dy < 10) return false;
       if (!(this.stage === "live" || this.stage === "serveWait" && this.server === this.P)) return false;
       this.send({t:"swipe", ...gesture});
+      if (this.stage === "live" && !this.strike)
+        this.P.pending = {g:gesture, t:this.now()+(this.offset ?? 0)+this.quickest-.016};    // the server steps every 33 ms
       return true;
     }
-    // The server decides; guessing here could disagree with it.
-    claimant(side) { return this.claim?.side === side ? this.claim : null; }
+    receivePong({n}) {
+      const trip = this.now()-n;
+      if (!(trip >= 0 && trip < 5)) return;
+      this.trips.push(trip);
+      if (this.trips.length > 12) this.trips.shift();
+      const sorted = [...this.trips].sort((a,b) => a-b), at = k => sorted[Math.floor((sorted.length-1)*k)];
+      this.trip = at(.5);
+      this.quickest = sorted[0];
+      // A swipe that arrives early waits for the ball, a late one misses it.
+      this.ahead = clamp(at(.8)+.03,.03,RemoteGame.furthest);
+    }
+    // In doubles the server decides whose ball it is; guessing could disagree.
+    claimant(side) {
+      if (!this.doubles) return this.sides[side][0];
+      return this.claim?.side === side ? this.claim : null;
+    }
     next() {}
     newGame() {}
     update(dt) {
       this.sendInput();
       if (this.offset === null) return;
-      const time = this.now()+this.offset-RemoteGame.delay, buffer = this.buffer;
-      while (buffer.length && buffer[0].T <= time) this.apply(this.current = buffer.shift());
-      const from = this.current;
-      if (!from) return;
+      const base = this.now()+this.offset, buffer = this.buffer;
+      const want = this.incoming() ? this.ahead : -RemoteGame.delay, before = this.time ?? -Infinity;
+      this.shift += clamp(want-this.shift,-.35*dt,.45*dt);
+      const newest = this.history.at(-1).T;
+      const time = this.time = Math.max(before,Math.min(base+this.shift,newest+.6));
+      let surprise = false;
+      while (buffer.length && buffer[0].T <= time) {
+        const next = buffer.shift();
+        surprise ||= this.guessing && next.h !== this.current.h;
+        this.apply(this.current = next);
+      }
+      if (!this.current) return;
       this.t = time;
-      const to = buffer[0];
-      const moved = to && to.e.some(e => e.type === "serveReady");
-      const k = to && !moved ? clamp((time-from.T)/(to.T-from.T),0,1) : 0;
-      const mix = (a,b) => k ? a+(b-a)*k : a, f = this.view.f, ball = this.ball;
-      const b = from.b, c = k ? to.b : b;
-      ball.x = f*mix(b[0],c[0]); ball.y = mix(b[1],c[1]); ball.z = f*mix(b[2],c[2]);
-      this.seats.forEach((actor,i) => {
-        const p = from.p[i], q = k ? to.p[i] : p;
-        actor.swing = Math.max(0,p[2]-Math.max(0,time-from.T));
-        if (actor === this.P && this.isManual(actor) && this.stage !== "toss") return;
-        actor.x = f*mix(p[0],q[0]);
-        actor.z = f*mix(p[1],q[1]);
-      });
-      if (this.isManual(this.P)) this.predict(dt);
-      if (this.stage === "serveWait" || this.stage === "toss") this.placeServeBall(this.toss?.progress ?? 0);
+      this.showActors(Math.min(time,base-.05),dt);
+      this.predict(dt,base);
+      const shown = {x:this.ball.x,y:this.ball.y,z:this.ball.z};
+      if (this.stage === "serveWait" || this.stage === "toss") {
+        this.strike = this.placed = this.shown = null;
+        this.error = {x:0,y:0,z:0};
+        return this.placeServeBall(this.toss?.progress ?? 0);
+      }
+      const struck = this.strike;
+      if (struck && (this.history.at(-1).h !== struck.h || this.stage !== "live" || base > struck.until)) {
+        this.strike = null;
+        surprise = true;
+      }
+      this.placeBall(time);
+      // Never let the ball jump when the server's version replaces a guess.
+      const {ball, error} = this, last = this.shown || shown, old = this.placed;
+      const speed = Math.hypot(ball.vx,ball.vy,ball.vz);
+      if (old && Math.hypot(ball.x-old.x,ball.y-old.y,ball.z-old.z) > Math.max(speed,old.speed)*(time-before)+.2) surprise = true;
+      this.placed = {x:ball.x,y:ball.y,z:ball.z,speed};
+      for (const axis of ["x","y","z"]) {
+        error[axis] = surprise ? last[axis]-ball[axis] : error[axis]*Math.exp(-dt*6);
+        ball[axis] += error[axis];
+      }
+      ball.y = Math.max(ball.y,PB.ballSize?.r ?? .037);
+      this.shown = {x:ball.x,y:ball.y,z:ball.z};
+      this.tryStrike(base);
     }
-    // Move our own player at once, then ease toward the server's position.
-    predict(dt) {
-      if (this.stage !== "live" && this.stage !== "serveWait") return;
-      const me = this.P, latest = this.buffer.at(-1) || this.current;
-      const [x,z] = latest.p[this.seats.indexOf(me)].map(v => v*this.view.f);
-      for (this.acc += Math.min(dt,.1); this.acc >= PB.tick; this.acc -= PB.tick) this.moveManual(me);
-      const dx = x-me.x, dz = z-me.z, far = Math.hypot(dx,dz) > 1.8;
-      const pull = far ? 1 : 1-Math.exp(-dt*(this.stick.x || this.stick.z ? 2 : 9));
-      me.x += dx*pull;
-      me.z += dz*pull;
+    // Is the ball on its way to this player, as far as the server has told us?
+    incoming() {
+      const s = this.history.at(-1);
+      if (this.strike || !s || s.stage !== "live" || this.view.side(s.r.last) !== "C") return false;
+      return !s.c || this.sides[this.view.side(s.c[0])][this.view.index(...s.c)] === this.P;
+    }
+    // The two received states around a moment.
+    around(time) {
+      const h = this.history;
+      let i = h.length-1;
+      while (i > 0 && h[i].T > time) i--;
+      const from = h[i], to = h[i+1];
+      const k = to && !to.e.some(e => e.type === "serveReady") ? clamp((time-from.T)/(to.T-from.T),0,1) : 0;
+      return {from, to:k ? to : from, k};
+    }
+    showActors(time, dt) {
+      const {from, to, k} = this.around(time), f = this.view.f, mix = (a,b) => a+(b-a)*k;
+      this.seats.forEach((actor,i) => {
+        const p = from.p[i], q = to.p[i], x = f*mix(p[0],q[0]), z = f*mix(p[1],q[1]);
+        if (actor === this.P) {
+          actor.swing = Math.max(0,actor.swing-dt);
+          if (this.leading) return;
+          const pull = this.stage === "toss" ? 1 : 1-Math.exp(-dt*10);
+          actor.x += (x-actor.x)*pull;
+          actor.z += (z-actor.z)*pull;
+          return;
+        }
+        actor.x = x; actor.z = z;
+        actor.swing = Math.max(0,p[2]-Math.max(0,time-from.T));
+        actor.stroke = p[5] ? {kind:p[5][0],side:p[5][1],height:p[5][2]} : null;
+      });
+    }
+    // Do we move our own player here, before the server's answer?
+    get leading() {
+      return this.P.human && (this.stage === "live" || this.stage === "serveWait" && this.isManual(this.P));
+    }
+    predict(dt, base) {
+      if (!this.leading) { this.trail = []; return; }
+      const me = this.P;
+      for (this.acc += Math.min(dt,.1); this.acc >= PB.tick; this.acc -= PB.tick)
+        this.isManual(me) ? this.moveManual(me) : this.moveAuto(me);
+      this.trail.push({T:base+this.trip,x:me.x,z:me.z});
+      if (this.trail.length > 120) this.trail.shift();
+    }
+    // The server's position answers inputs sent a round trip ago. Compare it with
+    // where we were then, not with where we are now.
+    reconcile(s) {
+      const {trail, view, P:me} = this;
+      if (!trail.length || s.T < trail[0].T || !this.leading) return;
+      let i = trail.length-1;
+      while (i > 0 && trail[i].T > s.T) i--;
+      const [x,z] = s.p[this.seats.indexOf(me)], dx = x*view.f-trail[i].x, dz = z*view.f-trail[i].z;
+      const part = Math.hypot(dx,dz) > 1.8 ? 1 : .15;
+      for (const spot of [me,...trail]) { spot.x += dx*part; spot.z += dz*part; }
+    }
+    fromServer(b) {
+      const f = this.view.f;
+      return {x:f*b[0],y:b[1],z:f*b[2],vx:f*b[3],vy:b[4],vz:f*b[5],wx:f*b[6],wy:b[7],wz:f*b[8]};
+    }
+    placeBall(time) {
+      const {ball, rules, strike} = this, newest = this.history.at(-1);
+      const fly = seconds => {
+        let bounces = 0, spot = null;
+        for (let n = Math.round(seconds/PB.tick); n > 0; n--) {
+          const e = PB.stepBall(ball);
+          if (e?.type === "bounce") { bounces++; spot = e; }
+        }
+        return {bounces, spot};
+      };
+      if (strike) {
+        this.guessing = true;
+        Object.assign(ball,strike.ball);
+        fly(time-strike.T);
+        rules.lastHitter = "P";
+        rules.bounces = 0;
+        rules.hits = strike.hits;
+        return;
+      }
+      this.guessing = time > newest.T;
+      if (!this.guessing) {
+        const {from, to, k} = this.around(time), a = this.fromServer(from.b), b = this.fromServer(to.b);
+        Object.assign(ball,a);
+        for (const axis of ["x","y","z"]) ball[axis] += (b[axis]-a[axis])*k;
+        return;
+      }
+      Object.assign(ball,this.fromServer(newest.b));
+      const {bounces, spot} = fly(time-newest.T);
+      if (newest.stage !== "live") return;
+      rules.bounces = newest.r.bounces+bounces;
+      if (this.bounced.h !== newest.h) this.bounced = {h:newest.h, n:newest.r.bounces};
+      if (spot && rules.bounces > this.bounced.n) {
+        this.bounced.n = rules.bounces;
+        this.guessed.bounces++;
+        this.events.push({type:"bounce",t:this.t,x:spot.x,z:spot.z,vn:spot.vn});
+      }
+    }
+    // Show our stroke at the moment the server should find it, without its
+    // random spread. A wrong guess ends when the server does not confirm it.
+    tryStrike(base) {
+      const {P:me, rules, ball} = this, swipe = me.pending;
+      if (!swipe) return;
+      if (this.t-swipe.t >= this.windowFor(me)) { me.pending = null; return; }
+      if (this.stage !== "live" || this.strike || rules.lastHitter !== "C" || rules.bounces > 1 || ball.z <= 0) return;
+      if (this.t < swipe.t-.02 || this.mustBounce || !this.inReach(me)) return;
+      if (rules.hits === 1 && this.receiver !== me) return;
+      const special = me.charge >= 1 ? me.skill : null, volley = rules.bounces === 0;
+      const {shot, flight} = this.strikeBall(me,this.pendingShot(me,{spread:0}),special);
+      me.pending = null;
+      this.error = {x:0,y:0,z:0};
+      this.strike = {T:this.t, h:this.history.at(-1).h, ball:{...ball}, hits:rules.hits+1, until:base+this.ahead+.3};
+      this.guessed.hit = true;
+      this.events.push({type:"hit", t:this.t, who:"P", by:0, volley, special,
+        power:shot.power ?? 0, kind:shot.kind, T:shot.T, S:shot.S, landing:flight && flight.landing});
     }
     apply(s) {
-      const {rules, view} = this, f = view.f, b = s.b;
+      const {rules, view} = this, f = view.f;
       const pair = ([p,c]) => f === 1 ? {P:p,C:c} : {P:c,C:p};
       this.stage = s.stage;
       this.toss = s.toss === null ? null : {progress:s.toss};
-      Object.assign(this.ball,{x:f*b[0],y:b[1],z:f*b[2],vx:f*b[3],vy:b[4],vz:f*b[5],wx:f*b[6],wy:b[7],wz:f*b[8]});
       rules.score = pair(s.r.score);
       rules.server = view.side(s.r.server);
       rules.serverIndex = view.index(s.r.server,s.r.serverIndex);
@@ -237,14 +396,33 @@
         const p = s.p[i];
         actor.charge = p[3];
         actor.human = p[4] === 1;
-        actor.stroke = p[5] ? {kind:p[5][0],side:p[5][1],height:p[5][2]} : null;
       });
-      for (const event of s.e) this.events.push(this.localEvent(event,s));
+      for (const event of s.e) {
+        const e = this.localEvent(event);
+        if (!this.alreadyShown(e,s)) this.events.push(e);
+      }
       if (s.e.some(e => e.type === "serveReady")) {
         const [x,z] = s.p[this.seats.indexOf(this.P)];
-        this.P.x = f*x; this.P.z = f*z;
+        Object.assign(this.P,{x:f*x,z:f*z,swing:0,pending:null});
+        this.trail = [];
       }
       if (s.stage === "gameOver") this.ended = true;
+    }
+    // Our own stroke and some bounces were shown ahead of the server.
+    alreadyShown(e, s) {
+      const {guessed, P:me} = this;
+      if (e.type === "bounce" && guessed.bounces) { guessed.bounces--; return true; }
+      if (e.type === "serveReady" || e.type === "serve") Object.assign(guessed,{hit:false,bounces:0});
+      if (e.type === "bounce" && this.bounced.h === s.h) this.bounced.n++;
+      if (e.type !== "hit" && e.type !== "serve") return false;
+      guessed.bounces = 0;
+      if (e.who !== "P" || e.by) { guessed.hit = false; return false; }
+      me.pending = null;
+      if (e.type === "hit" && guessed.hit) { guessed.hit = false; return true; }
+      const p = s.p[this.seats.indexOf(me)];
+      me.swing = .3;
+      me.stroke = p[5] ? {kind:p[5][0],side:p[5][1],height:p[5][2]} : null;
+      return false;
     }
     localEvent(event) {
       const e = {...event}, {view, rules} = this;
@@ -259,6 +437,10 @@
     }
     sendInput() {
       const now = this.now(), {x,z} = this.stick, sent = this.sentStick;
+      if (!this.ended && now >= this.pingAt) {
+        this.pingAt = now+(this.trips.length < 5 ? .15 : .5);
+        this.send({t:"ping", n:now});
+      }
       if (this.sentMode !== this.manual) this.send({t:"mode",manual:this.sentMode = this.manual});
       const stopped = !x && !z && (sent.x || sent.z);
       if (stopped || (x !== sent.x || z !== sent.z) && now-this.sentAt > .05
@@ -315,7 +497,8 @@
             if (m.stage !== "gameOver") return;
             if (game?.swap) swapUntil = Date.now()+swapFor;
             else closed = true;
-          } else if (m.t === "swap") game?.receiveSwap(m);
+          } else if (m.t === "pong") game?.receivePong(m);
+          else if (m.t === "swap") game?.receiveSwap(m);
         };
         socket.onclose = event => {
           if (closed || mine !== socket) return;
