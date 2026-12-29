@@ -69,7 +69,7 @@ function party(mode, options) {
     const code = newPartyCode(mode);
     assert.ok(partyCode.test(code) && partyPattern.test(code));
     assert.equal(partyMode(code),mode);
-    assert.equal(partyLink("wss://pickleball.solovate.co",code),"https://pickleball.solovate.co/?room="+code);
+    assert.equal(partyLink("wss://pickleball.solovate.co",code),"https://pickleball.solovate.co/?room="+code+"&openExternalBrowser=1");
   }
   assert.equal(String(partyCode),String(partyPattern));
   assert.notEqual(newPartyCode("singles"),newPartyCode("singles"));
@@ -339,9 +339,18 @@ for (const [side,index] of [["P",0],["P",1],["C",0],["C",1]]) {
   assert.equal(at("file:///x/index.html"),null);
 }
 { // Links opened inside an app get different advice.
-  const {inAppBrowser} = require("../js/browser.js"), iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ";
+  const {inAppBrowser, outsideLink} = require("../js/browser.js"), iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ";
   assert.equal(inAppBrowser(iphone+"Mobile/15E148 Twitter for iPhone/10.5"),"X");
   assert.equal(inAppBrowser(iphone+"Mobile/15E148 Safari Line/14.0"),"LINE");
   assert.equal(inAppBrowser(iphone+"Version/18.0 Mobile/15E148 Safari/604.1"),null);
+  assert.equal(inAppBrowser(iphone+"CriOS/140.0 Mobile/15E148 Safari/604.1"),null);
+  assert.equal(inAppBrowser(iphone+"Mobile/15E148"),"アプリ");
+  const android = "Mozilla/5.0 (Linux; Android 15; Pixel 9; wv) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36";
+  assert.equal(inAppBrowser(android),"アプリ");
+  assert.equal(inAppBrowser(android.replace("; wv","")),null);
+  const url = "https://pickleball.solovate.co/?src=x&room=sabcdefgh23";
+  assert.equal(outsideLink(url,"X",iphone),"x-safari-"+url);
+  assert.equal(outsideLink(url,"LINE",iphone),url+"&openExternalBrowser=1");
+  assert.match(outsideLink(url,"X",android),/^intent:\/\/pickleball\.solovate\.co\/\?src=x&room=sabcdefgh23#Intent;scheme=https;.*;end$/);
 }
 console.log("Online play passed");

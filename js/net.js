@@ -49,7 +49,8 @@
     return (mode === "doubles" ? "d" : "s")+[...random(10)].map(v => letters[v%32]).join("");
   }
   const partyMode = code => code[0] === "d" ? "doubles" : "singles";
-  const partyLink = (base, code) => base.replace(/^ws/,"http")+"/?room="+code;
+  // The second part makes LINE open its phone's own browser, which can turn sideways.
+  const partyLink = (base, code) => base.replace(/^ws/,"http")+"/?room="+code+"&openExternalBrowser=1";
 
   // Waits in the room. Resolves to {socketUrl}, {cancelled:true} or {reason}.
   // Sending the link means leaving the browser, which often drops the

@@ -49,7 +49,7 @@
 | `js/athlete.js` | アバターから選手の3Dモデルを作って動かす | `sim.js`, 渡されたThree.js |
 | `js/lobby.js` | キャラ選択、アバター編集、待機、対戦カードの画面 | `roster.js`, DOM |
 | `js/swap.js` | 友達との試合後のX交換の画面 | `roster.js`, DOM |
-| `js/browser.js` | アプリ内ブラウザの判定と、回転しないときの案内 | DOM |
+| `js/browser.js` | 横画面を勧める案内と、アプリ内ブラウザから外のブラウザを開くボタン | DOM |
 | `index.html` | Three.js同梱版、コート、カメラ、音、HUD、画面の切り替え | 上のすべて |
 | `worker/match.mjs` | 待ち行列 `Queue`、招待の待合室 `Party`、サーバー側の試合 `Match` | `js/` |
 | `worker/index.mjs` | WebSocketとDurable Objectsの接続部分だけ | `match.mjs` |

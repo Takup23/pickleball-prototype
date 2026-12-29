@@ -1,42 +1,68 @@
 // Apps such as X open links in a browser of their own, which often stays
-// upright whatever the phone does. A page cannot change that, so tell people
-// how to reach their real browser.
+// upright whatever the phone does. A page cannot change that, so offer a way
+// out to a real browser, where the game can be played sideways.
 (function (root) {
   "use strict";
   const $ = id => document.getElementById(id);
 
-  // The app whose built-in browser this is, or null for an ordinary browser.
+  // The app whose built-in browser this is, "アプリ" if only that much is known,
+  // or null for an ordinary browser.
   function inAppBrowser(agent) {
     const known = [[/Twitter/i,"X"],[/\bLine\//,"LINE"],[/Instagram/,"Instagram"],[/\bFBA[NV]\//,"Facebook"]];
-    return known.find(([pattern]) => pattern.test(agent))?.[1] ?? null;
+    const name = known.find(([pattern]) => pattern.test(agent))?.[1];
+    if (name) return name;
+    // Real iOS browsers all say Safari; Android marks embedded pages "wv".
+    return /iPhone|iPad/.test(agent) && !/Safari\//.test(agent) || /; wv\)/.test(agent) ? "アプリ" : null;
+  }
+
+  // An address that leaves the app. None of these is certain to work: only
+  // LINE documents its own, and Safari's is not documented by Apple.
+  function outsideLink(url, app, agent) {
+    if (app === "LINE") {
+      const link = new URL(url);
+      link.searchParams.set("openExternalBrowser","1");
+      return link.href;
+    }
+    const [, scheme, rest] = url.match(/^(https?):\/\/([^#]*)/);
+    if (/Android/.test(agent))
+      return "intent://"+rest+"#Intent;scheme="+scheme+";action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end";
+    return "x-safari-"+scheme+"://"+rest;
   }
 
   // link() returns the address to continue from, with any invitation in it.
   function setUpRotateGuide(link) {
-    const agent = navigator.userAgent, app = inAppBrowser(agent);
-    const browser = /Android/.test(agent) ? "Chrome" : "Safari";
+    const agent = navigator.userAgent, android = /Android/.test(agent);
+    // Our own app, once there is one, is also an embedded page.
+    const app = root.Capacitor || navigator.standalone ? null : inAppBrowser(agent);
+    const browser = android ? "ブラウザ" : "Safari", say = text => { $("rotate-status").textContent = text; };
     $("rotate-guide").classList.toggle("in-app",!!app);
     $("rotate-help").open = !!app;
-    $("rotate-steps").textContent = (app ? app+"の中のブラウザ" : "XやLINEなどの中のブラウザ")+
-      "は、横にしても回転しないことがあります。リンクをコピーして、"+browser+"で開いてください。";
-    if (app) {
-      $("rotate-title").textContent = "横画面で遊ぶなら"+browser+"で";
-      $("rotate-tip").textContent = "スマホを横にして回転すれば、このまま始まります。";
-    } else $("rotate-steps").textContent += "画面の向きのロックも確認してください。";
+    $("rotate-open").hidden = !app;
+    $("rotate-open").textContent = browser+"で開いて横で遊ぶ";
+    $("rotate-steps").textContent = app
+      ? app+"の中では、横にしても回転しないことがあります。"
+      : "XやLINEなどの中で開いているときは、リンクをコピーして"+(android ? "Chrome" : "Safari")+"で開いてください。画面の向きのロックも確認してください。";
+    $("rotate-open").onclick = () => {
+      say("");
+      location.href = outsideLink(link(),app,agent);
+      setTimeout(() => {
+        if (!document.hidden) say("開かないときは「リンクをコピー」を押して、"+browser+"に貼り付けてください。");
+      },1500);
+    };
     $("rotate-copy").onclick = async () => {
       const url = link(), field = $("rotate-link");
       try {
         await navigator.clipboard.writeText(url);
         field.hidden = true;
-        $("rotate-copied").textContent = "コピーしました。"+browser+"のアドレス欄に貼り付けてください。";
+        say("コピーしました。"+browser+"のアドレス欄に貼り付けてください。");
       } catch {
         field.hidden = false;
         field.value = url;
         field.select();
-        $("rotate-copied").textContent = "上のリンクを長押ししてコピーしてください。";
+        say("上のリンクを長押ししてコピーしてください。");
       }
     };
   }
-  root.PB = Object.assign(root.PB || {}, {inAppBrowser, setUpRotateGuide});
-  if (typeof module === "object" && module.exports) module.exports = {inAppBrowser};
+  root.PB = Object.assign(root.PB || {}, {inAppBrowser, outsideLink, setUpRotateGuide});
+  if (typeof module === "object" && module.exports) module.exports = {inAppBrowser, outsideLink};
 })(globalThis);
