@@ -208,9 +208,14 @@ export class Match {
   receive(seat, message) {
     const {game} = this, {actor} = seat;
     if (!message || typeof message !== "object") return;
-    // Leaving on purpose, unlike a dropped connection, is for good.
-    if (message.t === "bye") { seat.left = true; seat.handle = null; }
-    else if (this.final) {
+    if (message.t === "ping") {
+      // Lets the client measure how far ahead it has to show the ball.
+      if (Number.isFinite(message.n)) seat.client?.send({t:"pong", n:message.n});
+    } else if (message.t === "bye") {
+      // Leaving on purpose, unlike a dropped connection, is for good.
+      seat.left = true;
+      seat.handle = null;
+    } else if (this.final) {
       if (message.t === "swap") this.swap(seat, cleanHandle(message.x));
     } else if (message.t === "mode") actor.manualInput = message.manual === true;
     else if (message.t === "stick") {

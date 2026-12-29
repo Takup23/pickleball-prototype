@@ -802,7 +802,7 @@ class Game {
   swipeShot(gesture, actor, options) {
     const f = forward(actor.side), {stats} = actor;
     return this.face(_u(gesture, {...options, from:{x:actor.x*f,z:actor.z*f},
-      spread:(options.isServe ? 1 : this.pressure)/stats.control, power:options.isServe ? 1 : stats.power, spin:stats.spin, rng:this.rng}), f);
+      spread:options.spread ?? (options.isServe ? 1 : this.pressure)/stats.control, power:options.isServe ? 1 : stats.power, spin:stats.spin, rng:this.rng}), f);
   }
   face(shot, f) {
     return f === 1 ? shot : {...shot, target:{x:-shot.target.x, z:-shot.target.z}};
@@ -852,13 +852,9 @@ class Game {
     this.cpuVolley = false;
     this.claim = null;
   }
-  // `who` may be a side for singles callers, or the actor who made contact.
-  doHit(who, shot) {
-    const actor = typeof who === "string" ? this.sides[who][0] : who;
-    const side = actor.side, f = forward(side), rules = this.rules;
-    const volley = rules.bounces === 0;
-    const fault = rules.hit(side, {z:actor.z});
-    const special = actor.human && !fault && actor.charge >= 1 ? actor.skill : null;
+  // Racket meets ball: turn the intended shot into the one that flies.
+  strikeBall(actor, shot, special) {
+    const f = forward(actor.side);
     if (special) {
       shot = this.face(special.apply(this.face(shot,f)),f);
       actor.charge = 0;
@@ -867,9 +863,20 @@ class Game {
       shot = {...shot, kind:"dink", speed:4.8, T:-15};
     // Keep contact fixed through follow-through, even as the ball flies away.
     actor.stroke = {kind:shot.kind, side:Vn((this.ball.x-actor.x)*f,-.62,.72), height:this.ball.y};
-    const flight = this.launch(side, shot);
-    this.pressure = special?.pressure ?? 1;
+    const flight = this.launch(actor.side, shot);
     actor.swing = .3;
+    return {shot, flight};
+  }
+  // `who` may be a side for singles callers, or the actor who made contact.
+  doHit(who, shot) {
+    const actor = typeof who === "string" ? this.sides[who][0] : who;
+    const side = actor.side, rules = this.rules;
+    const volley = rules.bounces === 0;
+    const fault = rules.hit(side, {z:actor.z});
+    const special = actor.human && !fault && actor.charge >= 1 ? actor.skill : null;
+    let flight;
+    ({shot, flight} = this.strikeBall(actor, shot, special));
+    this.pressure = special?.pressure ?? 1;
     this.lastHitTime = this.t;
     this.claim = null;
     for (const a of this.actors) a.pending = null;
@@ -966,14 +973,21 @@ class Game {
         ((ball.y >= .4 && ball.y < 1.3) || (ball.vy <= .1 && ball.y > .1)))
       actor.pending = {g:{dx:(this.rng()-.5)*(this.rng()<.25?700:140), dy:-(250+this.rng()*250),
         dur:.3+this.rng()*.4, curv:(this.rng()-.5)*.2, H:800}, t:this.t};
-    const wait = rules.bounces === 0 &&
-      (this.volleyMode === 0 || (this.volleyMode === 1 && rules.hits < 3));
-    if (!actor.pending || wait || this.t - actor.pending.t >= this.windowFor(actor)) return false;
-    this.doHit(actor, this.swipeShot(actor.pending.g, actor, {
-      isServe:false, reach:Math.hypot(ball.x-actor.x,ball.z-actor.z)/actor.stats.reach, height:ball.y,
-      running:this.isManual(actor) ? Math.hypot(actor.stick.x,actor.stick.z) : 0,
-    }));
+    if (!actor.pending || this.mustBounce || this.t - actor.pending.t >= this.windowFor(actor)) return false;
+    this.doHit(actor, this.pendingShot(actor));
     return true;
+  }
+  // The person's swipe is kept until the ball has bounced.
+  get mustBounce() {
+    return this.rules.bounces === 0 &&
+      (this.volleyMode === 0 || (this.volleyMode === 1 && this.rules.hits < 3));
+  }
+  pendingShot(actor, options) {
+    const ball = this.ball;
+    return this.swipeShot(actor.pending.g, actor, {
+      isServe:false, reach:Math.hypot(ball.x-actor.x,ball.z-actor.z)/actor.stats.reach, height:ball.y,
+      running:this.isManual(actor) ? Math.hypot(actor.stick.x,actor.stick.z) : 0, ...options,
+    });
   }
   tryCpu(actor) {
     const rules = this.rules, ball = this.ball, f = forward(actor.side);
@@ -1033,39 +1047,39 @@ class Game {
     return (actor.human ? 5.8 : Hn[this.level].speed)*actor.stats.speed;
   }
   movePlayers() {
-    const rules = this.rules, live = this.stage === "live";
+    const live = this.stage === "live";
     for (const actor of this.actors) {
       const {x:startX,z:startZ} = actor;
-      const f = forward(actor.side), speed = this.speedOf(actor);
-      const incoming = live && rules.lastHitter !== actor.side;
-      if (this.isManual(actor)) {
-        if (live) this.moveManual(actor);
-      } else {
-        // Hold position between points, chase when it is our ball, else recover.
-        let x = actor.x, z = actor.z*f;
-        const mine = incoming && this.claimant(actor.side) === actor;
-        const reacting = !actor.human && this.t - this.lastHitTime <= Hn[this.level].react;
-        const spot = mine && !reacting ? this.plan(actor) : null;
-        if (spot) {
-          x = spot.x; z = Math.min(spot.z*f+.5,7.4);
-        } else if (live && this.doubles) {
-          const waitBack = actor.side === rules.server && rules.hits < 3;
-          x = actor.lane*1.45 + Vn(this.ball.x*.22,-.75,.75);
-          z = waitBack ? 5.7 : this.level === "easy" ? 3.3 : 2.75;
-        } else if (live && actor.human) {
-          x = Vn(this.ball.x*.25,-1.5,1.5);
-          z = this.volleyMode > 0 ? 3.6 : 5.6;
-        } else if (live) {
-          x = mine && !reacting ? actor.x : incoming ? 0 : Vn(this.ball.x*.25,-1.5,1.5);
-          z = 5.2;
-        }
-        this.approach(actor,x,z*f,speed);
-      }
+      if (!this.isManual(actor)) this.moveAuto(actor);
+      else if (live) this.moveManual(actor);
       if (live && actor.human && actor.charge < 1) {
         const distance = Math.hypot(actor.x-startX,actor.z-startZ);
         actor.charge = Math.min(1,actor.charge + distance/actor.skill.distance);
       }
     }
+  }
+  // Hold position between points, chase when it is our ball, else recover.
+  moveAuto(actor) {
+    const rules = this.rules, live = this.stage === "live", f = forward(actor.side);
+    const incoming = live && rules.lastHitter !== actor.side;
+    let x = actor.x, z = actor.z*f;
+    const mine = incoming && this.claimant(actor.side) === actor;
+    const reacting = !actor.human && this.t - this.lastHitTime <= Hn[this.level].react;
+    const spot = mine && !reacting ? this.plan(actor) : null;
+    if (spot) {
+      x = spot.x; z = Math.min(spot.z*f+.5,7.4);
+    } else if (live && this.doubles) {
+      const waitBack = actor.side === rules.server && rules.hits < 3;
+      x = actor.lane*1.45 + Vn(this.ball.x*.22,-.75,.75);
+      z = waitBack ? 5.7 : this.level === "easy" ? 3.3 : 2.75;
+    } else if (live && actor.human) {
+      x = Vn(this.ball.x*.25,-1.5,1.5);
+      z = this.volleyMode > 0 ? 3.6 : 5.6;
+    } else if (live) {
+      x = mine && !reacting ? actor.x : incoming ? 0 : Vn(this.ball.x*.25,-1.5,1.5);
+      z = 5.2;
+    }
+    this.approach(actor,x,z*f,this.speedOf(actor));
   }
   plan(actor) {
     if (actor.plan && this.t - actor.planT < .08) return actor.plan;
