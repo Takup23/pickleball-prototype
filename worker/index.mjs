@@ -122,6 +122,12 @@ export class MatchRoom extends DurableObject {
       const now = Date.now();
       this.match.tick(Math.min(.5,(now-last)/1000));
       last = now;
+      // Only the swap is left. Should this object restart, it must not begin
+      // the match again for a phone that reconnects.
+      if (this.match.final && !this.cleared) {
+        this.cleared = true;
+        this.ctx.waitUntil(this.ctx.storage.deleteAll());
+      }
       if (this.match.done) {
         this.stop();
         this.ctx.waitUntil(this.ctx.storage.deleteAll());
