@@ -31,22 +31,23 @@
 
   // link() returns the address to continue from, with any invitation in it.
   function setUpRotateGuide(link) {
-    const agent = navigator.userAgent, android = /Android/.test(agent);
+    const t = root.PB.t, agent = navigator.userAgent, android = /Android/.test(agent);
     // Our own app, once there is one, is also an embedded page.
     const app = root.Capacitor || navigator.standalone ? null : inAppBrowser(agent);
-    const browser = android ? "ブラウザ" : "Safari", say = text => { $("rotate-status").textContent = text; };
+    const browser = android ? t("ブラウザ") : "Safari", say = text => { $("rotate-status").textContent = text; };
     $("rotate-guide").classList.toggle("in-app",!!app);
     $("rotate-help").open = !!app;
     $("rotate-open").hidden = !app;
-    $("rotate-open").textContent = browser+"で開いて横で遊ぶ";
+    $("rotate-open").textContent = t("{browser}で開いて横で遊ぶ",{browser});
     $("rotate-steps").textContent = app
-      ? app+"の中では、横にしても回転しないことがあります。"
-      : "XやLINEなどの中で開いているときは、リンクをコピーして"+(android ? "Chrome" : "Safari")+"で開いてください。画面の向きのロックも確認してください。";
+      ? t("{app}の中では、横にしても回転しないことがあります。",{app:t(app)})
+      : t("XやLINEなどの中で開いているときは、リンクをコピーして{browser}で開いてください。画面の向きのロックも確認してください。",
+        {browser:android ? "Chrome" : "Safari"});
     $("rotate-open").onclick = () => {
       say("");
       location.href = outsideLink(link(),app,agent);
       setTimeout(() => {
-        if (!document.hidden) say("開かないときは「リンクをコピー」を押して、"+browser+"に貼り付けてください。");
+        if (!document.hidden) say(t("開かないときは「リンクをコピー」を押して、{browser}に貼り付けてください。",{browser}));
       },1500);
     };
     $("rotate-copy").onclick = async () => {
@@ -54,12 +55,12 @@
       try {
         await navigator.clipboard.writeText(url);
         field.hidden = true;
-        say("コピーしました。"+browser+"のアドレス欄に貼り付けてください。");
+        say(t("コピーしました。{browser}のアドレス欄に貼り付けてください。",{browser}));
       } catch {
         field.hidden = false;
         field.value = url;
         field.select();
-        say("上のリンクを長押ししてコピーしてください。");
+        say(t("上のリンクを長押ししてコピーしてください。"));
       }
     };
   }
