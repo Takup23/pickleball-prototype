@@ -6,6 +6,7 @@ if (location.hostname.endsWith(".github.io")) {
   location.replace("https://pickleball.solovate.co/"+location.search+location.hash);
 }
 </script>
+<script src="js/i18n.js"></script>
 <title>Pacific Open | ピックルボール 3D</title>
 <meta name="description" content="海辺のコートで5点勝負。キャラを選んでシングルスもダブルスも、スマホやPCで今すぐ遊べる3Dピックルボール。">
 <meta property="og:type" content="website">
@@ -480,6 +481,7 @@ button.primary{background:var(--lime);color:#102634;font-size:15px;font-weight:7
 <div class="note">利用状況の集計のため、流入元別の訪問・プレイ・完走・再プレイ・シェア画面表示の回数、難易度、プレイ秒数と回答数を加算します。初回判定はブラウザ内で行い、識別子は送りません。</div>
 <div class="note">このプロトタイプの簡略化：ネットに触れたボールは常にフォルト（本物ではサーブのレットがありえます）。ベースラインの踏み越え・アンダーハンド判定・ボレー後の勢いでキッチンに入る反則は未実装。ボールの見た目は見やすいよう大きめです。「ルール」ボタンでいつでもこの画面を開けます。</div>
 </div></div>
+<script>PB.translatePage()</script>
 <script src="js/roster.js"></script>
 <script src="js/sim.js"></script>
 <script src="js/net.js"></script>
@@ -5069,7 +5071,7 @@ function Du(i) {
 }
 var hi = new URLSearchParams(location.search),
   Tt = (i) => document.getElementById(i),
-  wi = { P: "あなた", C: "CPU" },
+  wi = { P: PB.t("あなた"), C: "CPU" },
   jt = new lo({
     level: hi.get("level") || "normal",
     seed: +(hi.get("seed") || Date.now() % 1e5),
@@ -5493,8 +5495,8 @@ function syncControls() {
   clearControls();
   if ((jt.landscape || jt.widePortrait) && rotateGuide.open) rotateGuide.close();
   document.body.classList.toggle("manual",jt.manual);
-  Tt("btn-level").textContent = "難易度：" + Hn[jt.level].name;
-  Tt("movement").textContent = jt.manual ? (jt.level==="hard"?"手動移動":"手動移動＋補助") : "自動移動";
+  Tt("btn-level").textContent = PB.t("難易度：{level}",{level:PB.t(Hn[jt.level].name)});
+  Tt("movement").textContent = PB.t(jt.manual ? (jt.level==="hard"?"手動移動":"手動移動＋補助") : "自動移動");
 }
 function stickVector(x,z,width) {
   const r = Math.hypot(x,z);
@@ -5608,11 +5610,11 @@ function K0(i) {
   // A thumb should not need to cross the horizontal fold to hit a drive.
   const swipeRange = jt.widePortrait ? Math.min(Ri.width*.8,Ri.height*.60,560) : Ri.height;
   (jt.playerSwipe({ dx: s, dy: r, dur: l, curv: o, H: swipeRange }) ||
-    sc(
+    sc(PB.t(
       r >= 0
         ? "上方向にスワイプしてください"
         : "いまは打てません（ボールが来るまで待つ）",
-    ),
+    )),
     (Q0 = { dx: s, dy: r, dur: l, curv: o }));
 }
 var Q0 = null;
@@ -5790,7 +5792,7 @@ function createCourtMusic(ctx, master) {
 let courtMusic=null, bgmOn=true;
 try { bgmOn=localStorage.getItem("pb_music")!=="off"; } catch {}
 function musicLabel() {
-  Tt("btn-music").textContent=bgmOn?"BGM：ON":"BGM：OFF";
+  Tt("btn-music").textContent=PB.t(bgmOn?"BGM：ON":"BGM：OFF");
   Tt("btn-music").setAttribute("aria-pressed",String(bgmOn));
 }
 musicLabel();
@@ -5900,7 +5902,7 @@ Tt("btn-level").onclick = () => {
   jt.setLevel(i[(i.indexOf(jt.level) + 1) % 3]);
   syncControls();
 };
-var rc = ["ボレー：なし", "ボレー：あり", "ボレー：体験用"];
+var rc = ["ボレー：なし", "ボレー：あり", "ボレー：体験用"].map(text => PB.t(text));
 function j0() {
   let i = rc[jt.volleyMode];
   i && Tt("btn-volley").textContent !== i && (Tt("btn-volley").textContent = i);
@@ -5908,13 +5910,13 @@ function j0() {
 Tt("btn-volley").onclick = () => {
   ((jt.volleyMode = (jt.volleyMode + 1) % 3),
     (Tt("btn-volley").textContent = rc[jt.volleyMode]),
-    sc(
+    sc(PB.t(
       [
         "ボレーなし：バウンドを待ってから打ちます（安全）",
         "ボレーあり：最初の2打はバウンドを待ちます。キッチン内のボレーはフォルト",
         "体験用：キッチンに入ってボレー＝フォルトを体験できます",
       ][jt.volleyMode],
-    ));
+    )));
 };
 Tt("btn-restart").onclick = () => {
   jt.newGame();
@@ -5922,12 +5924,12 @@ Tt("btn-restart").onclick = () => {
 Tt("mute").onclick = () => {
   let i = Tt("mute").dataset.on === "1" ? "0" : "1";
   ((Tt("mute").dataset.on = i),
-    (Tt("mute").ariaLabel = i === "1" ? "音をオフ" : "音をオン"));
+    (Tt("mute").ariaLabel = PB.t(i === "1" ? "音をオフ" : "音をオン")));
   if (Tt("mute").dataset.on==="1") or();
   courtMusic?.sync();
 };
 function Zu() {
-  ((Tt("btn-sound").textContent = "打球音：" + Xn),
+  ((Tt("btn-sound").textContent = PB.t("打球音：{name}",{name:Xn})),
     document
       .querySelectorAll("#cands .cand")
       .forEach((i) => i.classList.toggle("active", i.dataset.set === Xn)),
@@ -5935,7 +5937,7 @@ function Zu() {
 }
 function Ou(i, t, e) {
   if ((or(), !Ze || Tt("mute").dataset.on !== "1")) {
-    sc("右上のスピーカーで音をオンにしてください");
+    sc(PB.t("右上のスピーカーで音をオンにしてください"));
     return;
   }
   try {
@@ -5957,9 +5959,9 @@ function t_() {
         '<div class="ch"><span class="letter">' +
         t +
         "</span><span>" +
-        e.name +
-        '</span><span class="badge">● 使用中</span></div><div class="cd">' +
-        e.desc +
+        PB.t(e.name) +
+        '</span><span class="badge">' + PB.t("● 使用中") + '</span></div><div class="cd">' +
+        PB.t(e.desc) +
         '</div><div class="row"></div>'));
     let s = n.querySelector(".row");
     for (let [a, o, c] of [
@@ -5969,14 +5971,14 @@ function t_() {
       ["サーブ", "serve", 0.5],
     ]) {
       let l = document.createElement("button");
-      ((l.textContent = a),
+      ((l.textContent = PB.t(a)),
         (l.dataset.test = t + ":" + o),
         (l.onclick = () => Ou(t, o, c)),
         s.appendChild(l));
     }
     let r = document.createElement("button");
     ((r.className = "pick"),
-      (r.textContent = "これにする"),
+      (r.textContent = PB.t("これにする")),
       (r.dataset.pick = t),
       (r.onclick = () => {
         Xn = Zl(t);
@@ -6062,7 +6064,7 @@ async function n_(i) {
     metrics.survey(i);
     ac("answered");
   }else{
-    Tt("survey").querySelector(".q").textContent="送信できませんでした。再度お試しください。";
+    Tt("survey").querySelector(".q").textContent=PB.t("送信できませんでした。再度お試しください。");
     document.querySelectorAll("#survey .ans button").forEach(b=>b.disabled=false);
   }
   window.__pb && (window.__pb.surveySent = n);
@@ -6148,7 +6150,7 @@ Tt("toast-next").onclick = () => {
   if (jt.online) startMatch(jt.friends ? "friend" : "random");
   else jt.next();
 };
-Tt("btn-level").textContent = "難易度：" + Hn[jt.level].name;
+Tt("btn-level").textContent = PB.t("難易度：{level}",{level:PB.t(Hn[jt.level].name)});
 Tt("btn-volley").textContent = rc[jt.volleyMode];
 function oc() {
   document.body.classList.remove("result-open");
@@ -6158,14 +6160,14 @@ function ec() {
   let i = jt.rules;
   ((Tt("s-p").textContent = i.score.P),
     (Tt("s-c").textContent = i.score.C),
-    (Tt("srv-p").textContent = Tt("srv-c").textContent = jt.doubles ? "●"+i.serverNumber : "サーブ"),
+    (Tt("srv-p").textContent = Tt("srv-c").textContent = jt.doubles ? "●"+i.serverNumber : PB.t("サーブ")),
     (Tt("srv-p").style.visibility = i.server === "P" ? "visible" : "hidden"),
     (Tt("srv-c").style.visibility = i.server === "C" ? "visible" : "hidden"));
 }
 function i_(i) {
   Tt("shot").style.opacity = 0;
   qu=0;
-  Tt("pre").textContent=jt.rules.target+"点先取　"+i.call+"　"+(jt.doubles && i.server==="P" ? (jt.server===jt.P?"あなた・":"味方・") : "")+(i.side==="right"?"右":"左")+"サーブ"
+  Tt("pre").textContent=PB.t("{n}点先取",{n:jt.rules.target})+"　"+i.call+"　"+(jt.doubles && i.server==="P" ? PB.t(jt.server===jt.P?"あなた・":"味方・") : "")+PB.t(i.side==="right"?"右サーブ":"左サーブ")
   Tt("pre").style.display="block"
   let r = i.box,
     a = r.xmax - r.xmin,
@@ -6178,7 +6180,7 @@ function i_(i) {
 let learnRules=false;
 try { learnRules=localStorage.getItem("pb_learn")==="on"; } catch {}
 function updateLearn(){
-  Tt("btn-learn").textContent="ルール解説："+(learnRules?"ON":"OFF");
+  Tt("btn-learn").textContent=PB.t(learnRules?"ルール解説：ON":"ルール解説：OFF");
   Tt("btn-learn").setAttribute("aria-pressed",String(learnRules));
   Tt("explain").open=learnRules;
 }
@@ -6195,21 +6197,21 @@ function s_(i) {
   clearControls();
   clearTimeout(tc);
   const win=i.winner==="P", sideout=i.kind==="sideout", second=i.kind==="secondServer";
-  Tt("result-title").textContent=i.gameOver ? (win?"あなたの勝ち！":wi.C+"の勝ち")
-    : second ? wi[i.nextServer]+"：2人目のサーブ"
-    : wi[i.winner]+(sideout?"にサーブ交代":"に1点");
+  Tt("result-title").textContent=i.gameOver ? (win?PB.t("あなたの勝ち！"):PB.t("{who}の勝ち",{who:wi.C}))
+    : second ? PB.t("{who}：2人目のサーブ",{who:wi[i.nextServer]})
+    : PB.t(sideout?"{who}にサーブ交代":"{who}に1点",{who:wi[i.winner]});
   Tt("result-title").className=win?"good":"bad";
   Tt("result-score").textContent=i.score.P+" – "+i.score.C;
-  Tt("result-score").ariaLabel="あなた "+i.score.P+"、"+wi.C+" "+i.score.C;
-  Tt("reason").textContent=(i.faulter ? wi[i.faulter]+"・":"")+i.title;
-  Tt("why").textContent=i.why;
-  Tt("rule-text").textContent=i.rule;
-  Tt("after").textContent=second?"1人目のサーブが終わり、ペアの2人目がサーブします。得点は変わりません。":sideout?"サーブ権が移り、得点は変わりません。":"サーブ権のある側がラリーに勝つと1点です。";
+  Tt("result-score").ariaLabel=PB.t("あなた {you}、{who} {them}",{you:i.score.P,who:wi.C,them:i.score.C});
+  Tt("reason").textContent=i.faulter ? PB.t("{who}・{fault}",{who:wi[i.faulter],fault:PB.t(i.title)}) : PB.t(i.title);
+  Tt("why").textContent=PB.t(i.why);
+  Tt("rule-text").textContent=PB.t(i.rule);
+  Tt("after").textContent=PB.t(second?"1人目のサーブが終わり、ペアの2人目がサーブします。得点は変わりません。":sideout?"サーブ権が移り、得点は変わりません。":"サーブ権のある側がラリーに勝つと1点です。");
   Tt("explain").open=learnRules && !i.gameOver;
   Tt("explain").hidden=i.gameOver;
   Tt("share-open").hidden=!i.gameOver;
   swap.show(i.gameOver ? jt : null);
-  Tt("toast-next").textContent=i.gameOver?"もう一度遊ぶ":"次のポイントへ";
+  Tt("toast-next").textContent=PB.t(i.gameOver?"もう一度遊ぶ":"次のポイントへ");
   Tt("toast-next").hidden=!!jt.online && !i.gameOver;
   Tt("to-lobby").hidden=!i.gameOver;
   Tt("toast").classList.toggle("final",i.gameOver);
@@ -6233,8 +6235,9 @@ const swap=PB.createSwap();
 const gameLink="https://pickleball.solovate.co/";
 let shareFile=null, shareText="";
 function prepareShare(player,cpu,level) {
-  const rank=Hn[level].name;
-  shareText="Pacific Open｜ピックルボール3D\n"+(jt.online ? "オンライン対戦の" : rank+"の")+(jt.doubles?"ダブルス":"シングルス")+"で"+wi.C+"に"+player+"対"+cpu+"で"+(player>cpu?"勝利！":"惜敗。")+"\n#ピックルボール";
+  const rank=PB.t(Hn[level].name), form=PB.t(jt.doubles?"ダブルス":"シングルス");
+  shareText=PB.t("Pacific Open｜ピックルボール3D\n{kind}の{form}で{who}に{you}対{them}で{result}\n#ピックルボール",
+    {kind:jt.online ? PB.t("オンライン対戦") : rank,form,who:wi.C,you:player,them:cpu,result:PB.t(player>cpu?"勝利！":"惜敗。")});
   Tt("x-post").href="https://twitter.com/intent/tweet?"+new URLSearchParams({text:shareText,url:gameLink+"?src=share"});
   const canvas=Tt("result-card"), ctx=canvas.getContext("2d");
   const backdrop=ctx.createLinearGradient(0,0,1200,620);
@@ -6257,10 +6260,10 @@ function prepareShare(player,cpu,level) {
   label(player,370,469,"900 186px Arial",player>cpu?"#d5ff42":"white");
   label("–",600,425,"bold 112px Arial");
   label(cpu,830,469,"900 186px Arial",cpu>player?"#d5ff42":"white");
-  label("ピックルボール 3D　 /　 "+(jt.doubles?"ダブルス":"シングルス")+"　 /　 "+(jt.online?"オンライン対戦":"難易度 "+rank),600,564,"bold 32px sans-serif");
+  label(PB.t("ピックルボール 3D")+"　 /　 "+form+"　 /　 "+(jt.online?PB.t("オンライン対戦"):PB.t("難易度 {level}",{level:rank})),600,564,"bold 32px sans-serif");
   shareFile=null;
   Tt("share-file").hidden=true;
-  Tt("share-note").textContent="Xの投稿画面にはスコアとリンクが入ります。画像は保存して添付できます。";
+  Tt("share-note").textContent=PB.t("Xの投稿画面にはスコアとリンクが入ります。画像は保存して添付できます。");
   Tt("save-card").href=canvas.toDataURL("image/jpeg",.91);
   canvas.toBlob(blob=>{
     if(!blob || !navigator.share || !navigator.canShare || !window.File)return;
@@ -6281,20 +6284,20 @@ Tt("share-file").onclick=async()=>{
   try{
     await navigator.share({files:[shareFile],text:shareText+"\n"+gameLink+"?src=share"});
   }catch(error){
-    if(error.name!=="AbortError")Tt("share-note").textContent="画像を保存して、Xの投稿画面で添付してください。";
+    if(error.name!=="AbortError")Tt("share-note").textContent=PB.t("画像を保存して、Xの投稿画面で添付してください。");
   }
 };
 function Bu(i) {
-  if (i.special) return "⚡ "+i.special.name;
+  if (i.special) return "⚡ "+PB.t(i.special.name);
   let t = [];
   const label = {dink:"ディンク",drop:"ドロップ",lob:"ロブ",drive:"ドライブ",smash:"スマッシュ"}[i.kind];
-  if (label) t.push(label);
+  if (label) t.push(PB.t(label));
   return (
-    t.push("パワー " + Math.round(i.power * 100) + "%"),
-    i.T > 10 ? t.push("トップスピン") : i.T < -10 && t.push("バックスピン"),
-    i.S < -12 ? t.push("右に曲がる") : i.S > 12 && t.push("左に曲がる"),
-    i.volley && t.push("ボレー"),
-    t.join("・")
+    t.push(PB.t("パワー {n}%",{n:Math.round(i.power * 100)})),
+    i.T > 10 ? t.push(PB.t("トップスピン")) : i.T < -10 && t.push(PB.t("バックスピン")),
+    i.S < -12 ? t.push(PB.t("右に曲がる")) : i.S > 12 && t.push(PB.t("左に曲がる")),
+    i.volley && t.push(PB.t("ボレー")),
+    t.join(PB.t("・"))
   );
 }
 // Predict once per incoming shot, independent of the CPU's intended target.
@@ -6328,7 +6331,7 @@ function updateSkill() {
   lastPercent=percent;
   Tt("skill").classList.toggle("ready",percent===100);
   Tt("skill").setAttribute("aria-valuenow",String(percent));
-  Tt("skill-value").textContent=percent===100?"次の返球":percent+"%";
+  Tt("skill-value").textContent=percent===100?PB.t("次の返球"):percent+"%";
   Tt("skill-fill").style.transform="scaleX("+percent/100+")";
 }
 function Qu() {
@@ -6365,7 +6368,7 @@ function Qu() {
             Ks(i),
             Fu(i),
             mine &&
-              ((Tt("shot").textContent = "サーブ " + Bu(i)),
+              ((Tt("shot").textContent = PB.t("サーブ {shot}",{shot:Bu(i)})),
               (Tt("shot").style.opacity = 1)))
           : i.type === "hit"
             ? (Ks(i),
@@ -6386,45 +6389,45 @@ function r_() {
     t = "";
   (performance.now() < qu
     ? (t = Yu)
-    : jt.stage === "toss" ? (t = "サーブ")
+    : jt.stage === "toss" ? (t = PB.t("サーブ"))
     : jt.stage === "serveWait"
       ? (t =
           i.server === "P"
-            ? jt.server === jt.P ? "緑のエリアに向けてスワイプ" : "味方がサーブします"
-            : jt.doubles && jt.receiver !== jt.P ? wi.C+"がサーブします。リターンは味方が打ちます"
-            : wi.C+"がサーブします。リターンはバウンドしてから打つ")
+            ? PB.t(jt.server === jt.P ? "緑のエリアに向けてスワイプ" : "味方がサーブします")
+            : PB.t(jt.doubles && jt.receiver !== jt.P ? "{who}がサーブします。リターンは味方が打ちます"
+              : "{who}がサーブします。リターンはバウンドしてから打つ",{who:wi.C}))
       : jt.stage === "live"
         ? i.lastHitter === "C"
-          ? (t =
+          ? (t = PB.t(
               i.hits === 1
                 ? "2バウンドルール：サーブは一度バウンドさせてから。近づいたらスワイプ"
                 : i.hits === 2
                   ? "リターンも一度バウンドさせてから（サーブ側）。近づいたらスワイプ"
-                  : "ボールが近づいたらスワイプで打つ。曲げるとスピン")
-          : (t = "相手の返球を待つ")
-        : jt.stage === "pointOver" && (t = "次のポイントへ"),
+                  : "ボールが近づいたらスワイプで打つ。曲げるとスピン"))
+          : (t = PB.t("相手の返球を待つ"))
+        : jt.stage === "pointOver" && (t = PB.t("次のポイントへ")),
     (Tt("hint").textContent = jt.manual && jt.stage==="live" && performance.now()>=qu
-      ? i.lastHitter==="C" ? (i.hits<3?"バウンド後にスワイプ":"ボールに寄ってスワイプ") : "返球に備えて移動"
+      ? PB.t(i.lastHitter==="C" ? (i.hits<3?"バウンド後にスワイプ":"ボールに寄ってスワイプ") : "返球に備えて移動")
       : t));
   // In doubles, say whose ball it is before anything else.
   if(jt.doubles && jt.stage==="live" && i.lastHitter==="C" && performance.now()>=qu){
     const taker=jt.claimant("P");
-    Tt("hint").textContent=taker===jt.P ? (i.hits<3?"あなたのボール！ バウンド後にスワイプ":"あなたのボール！ 近づいたらスワイプ")
-      : taker ? "味方のボール" : "ボールに備える";
+    Tt("hint").textContent=PB.t(taker===jt.P ? (i.hits<3?"あなたのボール！ バウンド後にスワイプ":"あなたのボール！ 近づいたらスワイプ")
+      : taker ? "味方のボール" : "ボールに備える");
   }
   Tt("hint").classList.toggle("serve",jt.stage==="serveWait"&&jt.server===jt.P)
   Tt("hint").classList.toggle("left",jt.P.x<0 && Tt("hint").classList.contains("serve"));
 }
 // ---- Lobby, matchmaking and switching between matches ----
 const teamOf = side => jt.sides[side].map(actor => ({look:actor.look,
-  tag:actor===jt.P ? "あなた" : actor.person ? (side==="P"?"味方":jt.friends?"友達":"対戦相手") : "CPU"}));
+  tag:actor===jt.P ? PB.t("あなた") : actor.person ? PB.t(side==="P"?"味方":jt.friends?"友達":"対戦相手") : "CPU"}));
 function setNames(){
   const people=jt.sides.C.some(actor=>actor.person);
-  wi.P=jt.doubles?"あなたのチーム":"あなた";
-  wi.C=jt.doubles?"相手チーム":people?"相手":"CPU";
-  const name=actor=>PB.character(actor.look?.char).name;
-  Tt("name-p").textContent=jt.doubles ? "あなた・"+name(jt.sides.P[1]) : "あなた";
-  Tt("name-c").textContent=jt.doubles ? jt.sides.C.map(name).join("・") : people ? name(jt.C) : "CPU "+name(jt.C);
+  wi.P=PB.t(jt.doubles?"あなたのチーム":"あなた");
+  wi.C=jt.doubles?PB.t("相手チーム"):people?PB.t("相手"):"CPU";
+  const name=actor=>PB.t(PB.character(actor.look?.char).name);
+  Tt("name-p").textContent=jt.doubles ? PB.t("あなた・")+name(jt.sides.P[1]) : PB.t("あなた");
+  Tt("name-c").textContent=jt.doubles ? jt.sides.C.map(name).join(PB.t("・")) : people ? name(jt.C) : "CPU "+name(jt.C);
 }
 function localGame(){
   const doubles=lobby.prefs.mode==="doubles", mine=lobby.look(), taken=[mine.char];
@@ -6450,7 +6453,7 @@ function useGame(game){
   document.body.classList.toggle("online",!!game.online);
   oc();Z0();ci.length=0;
   lastPercent=-1;predictedHit=-1;
-  Tt("skill-name").textContent=game.skill.name;
+  Tt("skill-name").textContent=PB.t(game.skill.name);
   setNames();Hu();rebuildAthletes();syncControls();ec();
 }
 // Hold play while the line-up is on screen. An online match cannot be paused.
@@ -6475,7 +6478,7 @@ PB.setUpRotateGuide(()=>{
   if(invitation)url.searchParams.set("room",invitation);
   return url.href;
 });
-const invitationText=()=>"友達の部屋に入れます（"+(PB.partyMode(invitation)==="doubles"?"ダブルス":"シングルス")+"）";
+const invitationText=()=>PB.t("友達の部屋に入れます（{form}）",{form:PB.t(PB.partyMode(invitation)==="doubles"?"ダブルス":"シングルス")});
 function dropInvitation(){
   invitation=null;
   lobby.invited(null);
@@ -6486,11 +6489,11 @@ function dropInvitation(){
   }catch{}
 }
 async function shareInvitation(url){
-  const text="Pacific Open｜ピックルボール3Dで対戦しよう！";
+  const text=PB.t("Pacific Open｜ピックルボール3Dで対戦しよう！");
   if(navigator.share)try{await navigator.share({title:"Pacific Open",text,url});return}
     catch(error){if(error.name==="AbortError")return}
-  try{await navigator.clipboard.writeText(url);lobby.partyNotice("招待リンクをコピーしました。友達に送ってください")}
-  catch{lobby.partyLink(url);lobby.partyNotice("下の招待リンクをコピーして、友達に送ってください")}
+  try{await navigator.clipboard.writeText(url);lobby.partyNotice(PB.t("招待リンクをコピーしました。友達に送ってください"))}
+  catch{lobby.partyLink(url);lobby.partyNotice(PB.t("下の招待リンクをコピーして、友達に送ってください"))}
 }
 let party=null;
 document.addEventListener("visibilitychange",()=>{
@@ -6503,16 +6506,16 @@ async function meetFriends(){
   const code=invitation ||= PB.newPartyCode(lobby.prefs.mode), mode=PB.partyMode(code);
   lobby.invited(code);
   party=PB.joinParty({base,code,look:lobby.look(),onState:lobby.partyState,
-    onLink:ok=>{if(!ok)lobby.partyNotice("接続が切れました。つなぎ直しています…")}});
+    onLink:ok=>{if(!ok)lobby.partyNotice(PB.t("接続が切れました。つなぎ直しています…"))}});
   let left=false;
   const room=party;
   lobby.party({...room,share:()=>shareInvitation(PB.partyLink(base,code)),leave:()=>{left=true;room.cancel()}},mode);
   try{
     const result=await room.promise;
-    if(left){dropInvitation();lobbyNotice("海辺の3Dピックルボール")}
+    if(left){dropInvitation();lobbyNotice(PB.t("海辺の3Dピックルボール"))}
     else if(result.cancelled)lobbyNotice(invitationText());
-    if(result.reason)lobbyNotice({full:"この部屋は満員です",expired:"時間がたったため、部屋を閉じました",
-      error:"試合を始められませんでした。もう一度お試しください"}[result.reason]||"オンラインに接続できません");
+    if(result.reason)lobbyNotice(PB.t({full:"この部屋は満員です",expired:"時間がたったため、部屋を閉じました",
+      error:"試合を始められませんでした。もう一度お試しください"}[result.reason]||"オンラインに接続できません"));
     // A full room, or one made without a connection, is not worth returning to.
     if(result.reason==="full" || result.reason==="offline" && !hi.has("room"))dropInvitation();
     return result;
@@ -6520,8 +6523,8 @@ async function meetFriends(){
 }
 async function joinOnline(socketUrl){
   const game=await PB.joinRoom(socketUrl,{
-    onLink:ok=>sc(ok?"再接続しました":"通信が不安定です。再接続しています…"),
-    onLost:()=>{if(jt===game){openLobby();lobbyNotice("通信が切れたため、試合を終了しました")}},
+    onLink:ok=>sc(PB.t(ok?"再接続しました":"通信が不安定です。再接続しています…")),
+    onLost:()=>{if(jt===game){openLobby();lobbyNotice(PB.t("通信が切れたため、試合を終了しました"))}},
   });
   return game;
 }
@@ -6541,14 +6544,14 @@ async function startMatch(kind){
       if(result.socketUrl)game=await joinOnline(result.socketUrl);
       lobby.searching(null);
       if(result.cancelled)return;
-      if(!game && result.reason!=="skipped")notice=result.reason==="nobody"
-        ? "相手が見つからなかったので、CPUと対戦します" : "オンラインに接続できないので、CPUと対戦します";
+      if(!game && result.reason!=="skipped")notice=PB.t(result.reason==="nobody"
+        ? "相手が見つからなかったので、CPUと対戦します" : "オンラインに接続できないので、CPUと対戦します");
     }
     if(kind==="friend"){
       const result=await meetFriends();
       if(!result.socketUrl)return;
       game=await joinOnline(result.socketUrl);
-      if(!game){lobbyNotice("試合に接続できませんでした");return}
+      if(!game){lobbyNotice(PB.t("試合に接続できませんでした"));return}
       game.friends=true;
     }
     useGame(game || localGame());
@@ -6578,7 +6581,7 @@ function openLobby(){
     // Leave the seat at once so that a CPU can take over.
     useGame(localGame());
   }else metrics.finish(false);
-  oc();lobbyNotice(invitation ? invitationText() : "海辺の3Dピックルボール");
+  oc();lobbyNotice(invitation ? invitationText() : PB.t("海辺の3Dピックルボール"));
   lobby.invited(invitation);
   lobby.show();
 }

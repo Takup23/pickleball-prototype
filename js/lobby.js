@@ -2,7 +2,7 @@
 // It only handles choices and markup; index.html owns the 3D scene and matches.
 (function (root) {
   "use strict";
-  const PB = root.PB, key = "pb_player";
+  const PB = root.PB, t = PB.t, key = "pb_player";
   const $ = id => document.getElementById(id);
   const css = hex => "#"+hex.toString(16).padStart(6,"0");
   const make = (tag, className, text) => {
@@ -31,7 +31,7 @@
       const b = make("button","char-card");
       b.dataset.char = c.id;
       const photo = make("canvas"); photo.width = photo.height = 128;
-      b.append(photo,make("b","",c.name),make("small","",c.style));
+      b.append(photo,make("b","",t(c.name)),make("small","",t(c.style)));
       b.onclick = () => { prefs.char = c.id; changed(); };
       $("char-grid").append(b);
       return b;
@@ -39,15 +39,15 @@
     const rows = Object.entries(PB.options).map(([name,{label,values,names}]) => {
       const row = make("div","avatar-row"), choices = make("div","choices");
       choices.setAttribute("role","group");
-      choices.setAttribute("aria-label",label);
+      choices.setAttribute("aria-label",t(label));
       const buttons = values.map((value,i) => {
-        const b = make("button",names ? "chip" : "swatch",names?.[i]);
-        if (!names) { b.style.setProperty("--c",css(value)); b.setAttribute("aria-label",label+" "+(i+1)); }
+        const b = make("button",names ? "chip" : "swatch",names && t(names[i]));
+        if (!names) { b.style.setProperty("--c",css(value)); b.setAttribute("aria-label",t(label)+" "+(i+1)); }
         b.onclick = () => { prefs.avatars[prefs.char][name] = value; changed(); };
         choices.append(b);
         return [value,b];
       });
-      row.append(make("span","",label),choices);
+      row.append(make("span","",t(label)),choices);
       $("avatar-rows").append(row);
       return {name,buttons};
     });
@@ -57,17 +57,17 @@
       for (const b of cards) b.setAttribute("aria-pressed",String(b.dataset.char === c.id));
       for (const {name,buttons} of rows) for (const [value,b] of buttons)
         b.setAttribute("aria-pressed",String(avatar[name] === value));
-      $("char-name").textContent = c.name;
-      $("char-style").textContent = c.style;
-      $("char-about").textContent = c.about;
-      $("char-skill").textContent = "⚡ "+skill.name;
-      $("char-skill-hint").textContent = skill.hint;
+      $("char-name").textContent = t(c.name);
+      $("char-style").textContent = t(c.style);
+      $("char-about").textContent = t(c.about);
+      $("char-skill").textContent = "⚡ "+t(skill.name);
+      $("char-skill-hint").textContent = t(skill.hint);
       $("char-stats").replaceChildren(...Object.entries(statNames).map(([stat,label]) => {
         const line = make("div"), bar = make("i"), fill = make("span");
         // .84 to 1.26 spans the whole roster.
         fill.style.width = Math.round((c.stats[stat]-.7)/.56*100)+"%";
         bar.append(fill);
-        line.append(make("span","",label),bar);
+        line.append(make("span","",t(label)),bar);
         return line;
       }));
       for (const b of $("mode").children) b.setAttribute("aria-pressed",String(b.dataset.mode === prefs.mode));
@@ -100,7 +100,7 @@
       const c = PB.character(look.char), card = make("div","person");
       const photo = make("canvas"); photo.width = photo.height = 128;
       onPhoto(look,photo,true);
-      card.append(photo,make("b","",c.name),make("small","",tag));
+      card.append(photo,make("b","",t(c.name)),make("small","",tag));
       return card;
     }
 
@@ -117,7 +117,7 @@
         $("lobby-panel").inert = !!search;
         if (!search) return;
         const began = Date.now();
-        const tick = () => { $("matching-time").textContent = Math.floor((Date.now()-began)/1000)+"秒"; };
+        const tick = () => { $("matching-time").textContent = t("{n}秒",{n:Math.floor((Date.now()-began)/1000)}); };
         tick();
         clock = setInterval(tick,500);
         api.found(1,prefs.mode === "doubles" ? 4 : 2);
@@ -126,12 +126,12 @@
         $("matching-skip").focus();
       },
       found(found,need) {
-        $("matching-count").textContent = found+" / "+need+"人";
+        $("matching-count").textContent = t("{found} / {need}人",{found,need});
       },
       // An invitation that has not been given up yet: the button leads back to it.
       invited(code) {
         const button = $("play-friend");
-        button.textContent = code ? "友達の部屋に入る" : "友達と対戦";
+        button.textContent = t(code ? "友達の部屋に入る" : "友達と対戦");
         button.classList.toggle("primary",!!code);
         $("play-random").classList.toggle("primary",!code);
       },
@@ -140,9 +140,9 @@
         $("party").hidden = !room;
         $("lobby-panel").inert = !!room;
         if (!room) return;
-        $("party-title").textContent = "友達と対戦（"+(mode === "doubles" ? "ダブルス" : "シングルス")+"）";
+        $("party-title").textContent = t("友達と対戦（{form}）",{form:t(mode === "doubles" ? "ダブルス" : "シングルス")});
         $("party-teams").replaceChildren();
-        $("party-status").textContent = "部屋につないでいます…";
+        $("party-status").textContent = t("部屋につないでいます…");
         $("party-link").hidden = true;
         $("party-share").onclick = room.share;
         $("party-ready").onclick = () => room.ready($("party-ready").getAttribute("aria-pressed") !== "true");
@@ -157,23 +157,23 @@
         const alone = members.length < 2, waiting = members.filter(m => !m.ready && !m.you).length;
         const team = side => {
           const box = make("div","team"), here = members.filter(m => m.side === side);
-          for (const m of here) box.append(person(m.look,(m.you ? "あなた" : "友達")+(m.ready ? " ✓OK" : "")));
+          for (const m of here) box.append(person(m.look,t(m.you ? "あなた" : "友達")+(m.ready ? " ✓OK" : "")));
           for (let i = here.length; i < size; i++) {
             const empty = make("div","person empty");
-            empty.append(make("i","","?"),make("b","",size === 2 && !alone ? "CPU" : "空席"));
+            empty.append(make("i","","?"),make("b","",size === 2 && !alone ? "CPU" : t("空席")));
             box.append(empty);
           }
           return box;
         };
         const other = me.side === "P" ? "C" : "P";
         $("party-teams").replaceChildren(team(me.side),make("strong","","VS"),team(other));
-        $("party-status").textContent = alone ? "招待リンクを友達に送ってください。"+(size === 2 ? "2〜4人で遊べます" : "")
-          : me.ready ? "ほかの人の準備を待っています（あと"+waiting+"人）"
-          : "全員が「準備OK」を押すと始まります"+(size === 2 && members.length < 4 ? "。空席にはCPUが入ります" : "");
+        $("party-status").textContent = alone ? t(size === 2 ? "招待リンクを友達に送ってください。2〜4人で遊べます" : "招待リンクを友達に送ってください。")
+          : me.ready ? t("ほかの人の準備を待っています（あと{n}人）",{n:waiting})
+          : t(size === 2 && members.length < 4 ? "全員が「準備OK」を押すと始まります。空席にはCPUが入ります" : "全員が「準備OK」を押すと始まります");
         const ready = $("party-ready");
         ready.disabled = alone;
         ready.setAttribute("aria-pressed",String(me.ready));
-        ready.textContent = me.ready ? "準備を取り消す" : "準備OK";
+        ready.textContent = t(me.ready ? "準備を取り消す" : "準備OK");
         ready.classList.toggle("primary",!alone && !me.ready);
         $("party-share").classList.toggle("primary",alone);
         $("party-share").disabled = members.length >= size*2;
